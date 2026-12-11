@@ -335,7 +335,7 @@ export function getPropAssets() {
 
 // 离山径边缘多远以内的树 / 石头参与投影（阴影相机只覆盖跑者周围二十来米）
 const SHADOW_RANGE = 34;
-const CAP = { pineA: 48, pineB: 48, leaf: 22, rock: 56, grass: 1500, bush: 20, flower: 170, marker: 3 };
+const CAP = { pineA: 48, pineB: 48, leaf: 22, rock: 56, grass: 1500, bush: 20, flower: 170, marker: 4 };
 
 const m4 = new THREE.Matrix4();
 const q = new THREE.Quaternion();
@@ -501,9 +501,9 @@ export class ChunkProps {
       const sz = 0.9 + rnd() * 0.8;
       this._put('flower', p.x, p.y, -p.s, rnd() * 6.28, 0, 0, sz, sz, sz, FLOWER_COLORS[Math.floor(rnd() * FLOWER_COLORS.length)]);
     }
-    // 路标旗：每块一到两面，插在路肩
+    // 路标旗：每块三到四面，插在路肩。插得密一些，跑起来一面面从身边闪过，速度感更强
     c.set(0xffffff);
-    const nMarker = 1 + (rnd() < 0.4 ? 1 : 0);
+    const nMarker = 3 + (rnd() < 0.4 ? 1 : 0);
     for (let i = 0; i < nMarker; i++) {
       const s = s0 + (i + 0.3 + rnd() * 0.4) * (len / nMarker);
       const side = rnd() < 0.5 ? -1 : 1;

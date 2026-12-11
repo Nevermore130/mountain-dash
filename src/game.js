@@ -10,6 +10,7 @@ import { Hud, formatTime } from './hud.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Dust } from './particles.js';
+import { SpeedLines } from './speedlines.js';
 import { getPropAssets } from './props.js';
 import { createCanvas, loadData, saveData, vibrate, options, openFriendSetting, showTip, launchQuery, onAppShow } from './platform.js';
 import { submitRace, weekBest, inviteFriends, shareForEnergy, friendSettingFailed } from './social.js';
@@ -85,6 +86,7 @@ export class Game {
     this.terrain = new Terrain(this.scene);
     this.obstacles = new ObstacleField(this.scene);
     this.dust = new Dust(this.scene);
+    this.speedLines = new SpeedLines(this.scene);
     this.props = getPropAssets();
 
     this.scene.add(createArch(7, 'START', '起点', 0xf2590c));
@@ -754,7 +756,7 @@ export class Game {
         this.updatePlayer(dt);
       } else if (this.state === 'finished' || this.state === 'failed') {
         // 冲线后慢慢减速
-        p.speed = Math.max(0, p.speed - dt * (this.state === 'finished' ? 13 : 14));
+        p.speed = Math.max(0, p.speed - dt * (this.state === 'finished' ? 12 : 12.5));
         p.s += p.speed * dt;
         p.follow = 0;
         this.moveLane(p, this.laneTarget(), dt);
@@ -779,6 +781,9 @@ export class Game {
     this.terrain.update(p.s, 1);
     this.obstacles.update(p.s, this.time);
     this.updateCamera(dt);
+    const flow = this.coach ? this.coach.k : 1;
+    const rush = this.state === 'running' ? clamp((p.speed - 10) / 10, 0, 1) * 0.75 + (p.peakT > 0 ? 0.3 : p.boostT > 0 ? 0.2 : p.burstT > 0 ? 0.1 : 0) : 0;
+    this.speedLines.update(this.paused ? 0 : dt, this.paused ? 0 : rdt, this.camera, p.speed, rush * flow);
     this.focus.set(cx(p.s + 8), py(p.s + 8), -(p.s + 8));
     this.env.update(this.paused ? 0 : dt, p.s, this.focus, this.camera);
     this.terrain.setFogDensity(this.scene.fog.density);
@@ -801,8 +806,7 @@ export class Game {
     else if (racing && p.burstT > 0) hud.setVignette(0.14, 1.0, 0.7, 0.3);
     else hud.setVignette(0, 0, 0, 0);
 
-    const flow = this.coach ? this.coach.k : 1;
-    this.audio.setSpeed(this.state === 'title' || this.paused ? 0.1 : clamp(p.speed / 28, 0, 1) * flow);
+    this.audio.setSpeed(this.state === 'title' || this.paused ? 0.1 : clamp(p.speed / 25, 0, 1) * flow);
   }
 
   hudData() {
@@ -1286,13 +1290,13 @@ export class Game {
         return;
       }
       if (r.finishTime > 0) {
-        r.speed = Math.max(0, r.speed - 8 * dt);
+        r.speed = Math.max(0, r.speed - 7 * dt);
       } else {
         const prog = clamp(r.s / RACE_LENGTH, 0, 1) * (r.cfg.curve.length - 1);
         const ci = Math.min(r.cfg.curve.length - 2, Math.floor(prog));
         const k = lerp(r.cfg.curve[ci], r.cfg.curve[ci + 1], prog - ci);
         const target = parSpeed(r.s) * k * (1 + 0.012 * Math.sin(this.time * 0.37 + i * 2.1));
-        r.speed = r.speed < target ? Math.min(target, r.speed + 9 * dt) : Math.max(target, r.speed - 8 * dt);
+        r.speed = r.speed < target ? Math.min(target, r.speed + 8 * dt) : Math.max(target, r.speed - 7 * dt);
       }
       r.s += r.speed * dt;
       if (!r.finishTime && r.s >= RACE_LENGTH) r.finishTime = this.worldTime;
@@ -1345,7 +1349,7 @@ export class Game {
       if (rec.finished) {
         if (!r.finishTime) r.finishTime = rec.endT;
       } else r.out = true;
-      r.speed = Math.max(0, r.speed - (rec.finished ? 8 : 14) * dt);
+      r.speed = Math.max(0, r.speed - (rec.finished ? 7 : 12.5) * dt);
       r.s += r.speed * dt;
     }
     for (let e = rep.next(r.s); e; e = rep.next(r.s)) {
@@ -1485,7 +1489,7 @@ export class Game {
     }
     cam.lookAt(this.camLook);
     // 加速时略微拉大视角，增强速度感
-    const speedK = clamp((p.speed - 17) / 12, 0, 1);
+    const speedK = clamp((p.speed - 15) / 11, 0, 1);
     const fov = this.baseFov + speedK * 6 + (p.peakT > 0 ? 8 : p.boostT > 0 ? 5 : p.burstT > 0 ? 3 : 0);
     if (Math.abs(fov - cam.fov) > 0.02) {
       cam.fov += (fov - cam.fov) * Math.min(1, dt * 4);

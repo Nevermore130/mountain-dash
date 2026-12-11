@@ -15,10 +15,10 @@ export const PLAYER = {
   laneSnap: 22, // 越大越跟手：横向速度 = 离目标的距离 × laneSnap，夹在 laneMinSpeed 和 laneSpeed 之间
   laneMinSpeed: 5,
   laneFollow: 0.42, // 手指还没滑到变道的程度时，跑者最多先朝那边靠出多少（占跑线间距的比例）
-  accel: 10, // 起跑、撞后恢复时的加速度 m/s²
-  peakAccel: 18, // 巅峰状态下的加速度
-  decel: 12, // 加速结束后回落到正常速度的减速度
-  staminaDrain: 1.2, // 每秒基础体力消耗 (%)
+  accel: 9, // 起跑、撞后恢复时的加速度 m/s²
+  peakAccel: 16, // 巅峰状态下的加速度
+  decel: 11, // 加速结束后回落到正常速度的减速度
+  staminaDrain: 1.1, // 每秒基础体力消耗 (%)
   hitStamina: 12, // 撞到障碍扣的体力 (%)
   hitSlow: 0.38, // 撞到障碍后速度保留比例
   invulnerable: 1.4, // 撞后无敌时间
@@ -46,7 +46,7 @@ export const STAGES = [
     name: '山脚热身',
     from: 0,
     to: 300,
-    speed: 19,
+    speed: 17,
     grade: 0.03,
     gap: 1.95,
     biome: { pine: 6, leaf: 14, rock: 8, grass: 1.0, bush: 10, flower: 1.0, rocky: 0, snow: 0 },
@@ -68,7 +68,7 @@ export const STAGES = [
     name: '第一道山脊',
     from: 300,
     to: 650,
-    speed: 21,
+    speed: 19,
     grade: 0.08,
     gap: 1.7,
     biome: { pine: 16, leaf: 8, rock: 14, grass: 0.9, bush: 8, flower: 0.6, rocky: 0.15, snow: 0 },
@@ -90,7 +90,7 @@ export const STAGES = [
     name: '密林穿越',
     from: 650,
     to: 1050,
-    speed: 23,
+    speed: 20.5,
     grade: 0.04,
     gap: 1.5,
     biome: { pine: 64, leaf: 10, rock: 10, grass: 0.7, bush: 14, flower: 0.2, rocky: 0, snow: 0 },
@@ -112,7 +112,7 @@ export const STAGES = [
     name: '碎石陡坡',
     from: 1050,
     to: 1400,
-    speed: 24.4,
+    speed: 22,
     grade: 0.12,
     gap: 1.4,
     biome: { pine: 5, leaf: 0, rock: 46, grass: 0.35, bush: 4, flower: 0.1, rocky: 1, snow: 0 },
@@ -134,7 +134,7 @@ export const STAGES = [
     name: '云端山脊',
     from: 1400,
     to: 1750,
-    speed: 26,
+    speed: 23.5,
     grade: 0.05,
     gap: 1.3,
     biome: { pine: 8, leaf: 0, rock: 30, grass: 0.5, bush: 3, flower: 0.3, rocky: 0.55, snow: 1 },
@@ -156,7 +156,7 @@ export const STAGES = [
     name: '冲刺终点',
     from: 1750,
     to: 2000,
-    speed: 28,
+    speed: 25,
     grade: -0.07,
     gap: 1.2,
     biome: { pine: 20, leaf: 12, rock: 12, grass: 0.9, bush: 10, flower: 0.8, rocky: 0, snow: 0.15 },
