@@ -114,11 +114,12 @@ export function generateCourse(seed, opt = {}) {
   };
 
   while (s < RACE_LENGTH - 55) {
-    // 补给站前后留出一段空路
-    while (aidI < AID_STATIONS.length && s > AID_STATIONS[aidI] - 16) {
+    // 补给站前后各留出一秒多的空路
+    while (aidI < AID_STATIONS.length && s > AID_STATIONS[aidI] - STAGES[stageIndexAt(AID_STATIONS[aidI])].speed * 1.7) {
       const a = AID_STATIONS[aidI++];
-      if (s < a + 14) {
-        s = a + 14 + rnd() * 6;
+      const v = STAGES[stageIndexAt(a)].speed;
+      if (s < a + v * 1.5) {
+        s = a + v * (1.5 + rnd() * 0.6);
         burst = 0;
       }
     }
@@ -207,7 +208,7 @@ export function generateCourse(seed, opt = {}) {
       } else if (type === 'water' && rockLanes.length && r < 0.52) {
         // 藏在落石正后方：绕过石头马上切回来才拿得到
         const l = rockLanes[Math.floor(rnd() * rockLanes.length)];
-        put(s + off[l] + 4.4, l - 1, 0.95, type);
+        put(s + off[l] + st.speed * 0.46, l - 1, 0.95, type);
       } else if (type !== 'pole' && r > 0.85) {
         // 水和能量胶并排：只能二选一
         group++;

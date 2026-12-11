@@ -121,20 +121,45 @@ export function getSharedCanvas() {
 
 const FRIEND_SCOPE = 'scope.WxFriendInteraction';
 
-// 请求"使用你的微信朋友信息"授权。cb(true) = 已授权；cb(false) = 用户拒绝过，需要去设置里打开
-export function requestFriendAuth(cb) {
+// 请求"使用你的微信朋友信息"授权。cb({ ok, denied, msg })：
+//   ok = true                 已授权
+//   ok = false, denied = true 用户明确拒绝过：微信不会再弹授权窗口，只能去设置页里打开
+//   ok = false, denied = false 授权没有成功，但不是用户拒绝的（例如隐私保护指引里没声明"微信朋友关系"、
+//                             用户没同意隐私协议、网络问题）：设置页里没有这个开关，去了也没用，只能重试。msg 是微信给的原因
+// force = true：就算微信记着"拒绝过"，也再向微信请求一次（去过设置页还是没打开时用，好拿到微信给的原因）
+export function requestFriendAuth(cb, force = false) {
   let called = false;
-  const done = (ok) => {
+  const done = (ok, denied = false, msg = '') => {
     if (called) return;
     called = true;
-    cb(ok);
+    if (!ok) console.warn('[rank] 微信朋友信息授权没有成功：', (denied ? '微信记着用户拒绝过 ' : '') + (msg || (denied ? '' : '未知原因')));
+    cb({ ok, denied, msg });
   };
+  // 用户拒绝过的话，设置里这一项是 false；从来没成功弹过授权窗口的话，设置里没有这一项
+  const state = (res) => (res && res.authSetting ? res.authSetting[FRIEND_SCOPE] : undefined);
   try {
     if (!WX.authorize) return done(true);
-    const ask = () => WX.authorize({ scope: FRIEND_SCOPE, success: () => done(true), fail: () => done(false) });
+    const ask = () =>
+      WX.authorize({
+        scope: FRIEND_SCOPE,
+        success: () => done(true),
+        fail: (e) => {
+          // 只有设置里确实有这一项、而且是关着的，才算"用户拒绝过"（这时设置页里才有开关可以打开）；
+          // 查不到设置就当成别的原因，让玩家重试，免得把人带到一个空的设置页
+          const msg = (e && e.errMsg) || '';
+          if (!WX.getSetting) return done(false, false, msg);
+          // 隐私保护指引的问题（没声明、没同意）排在前面：这时就算设置里是关着的，去设置页也解决不了
+          WX.getSetting({ success: (res) => done(false, state(res) === false && !/privacy/i.test(msg), msg), fail: () => done(false, false, msg) });
+        },
+      });
     if (!WX.getSetting) return ask();
     WX.getSetting({
-      success: (res) => (res.authSetting && res.authSetting[FRIEND_SCOPE] ? done(true) : ask()),
+      success: (res) => {
+        const s = state(res);
+        if (s === true) done(true);
+        else if (s === false && !force) done(false, true);
+        else ask();
+      },
       fail: ask,
     });
   } catch (e) {
@@ -161,6 +186,16 @@ export function shareAppMessage(info) {
   try {
     if (WX.shareAppMessage) WX.shareAppMessage(info);
   } catch (e) {}
+}
+
+// 这次是带着什么参数打开游戏的（点转发卡片进来时，卡片里的 query 在这里）
+export function launchQuery() {
+  try {
+    const o = WX.getLaunchOptionsSync ? WX.getLaunchOptionsSync() : null;
+    return (o && o.query) || {};
+  } catch (e) {
+    return {};
+  }
 }
 
 // 游戏切到后台 / 回到前台时通知（拉起转发面板、看广告、切到别的聊天都会触发）

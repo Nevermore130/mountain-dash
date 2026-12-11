@@ -279,6 +279,8 @@ export class Hud {
     this._bottomKey = '';
     this._midKey = '';
     this.screenMode = '';
+    this.pendingChallenge = false; // 首页上要不要显示"好友的挑战还在等你"的入口（由 game.js 设置）
+    this.coach = null; // 新手引导正在显示的那一步
 
     this.vignetteUniforms = { uColor: { value: new THREE.Color(0.8, 0.05, 0.02) }, uStrength: { value: 0 }, uBase: { value: 0.3 } };
     this.vignette = new THREE.Mesh(
@@ -328,6 +330,7 @@ export class Hud {
       top: new Layer(this, 0, 0, DW, this.topH),
       mid: new Layer(this, 0, this.topH, DW, 236),
       toast: new Layer(this, 0, this.topH + 64, DW, 170),
+      coach: new Layer(this, 0, this.topH + 40, DW, 230),
       bottom: new Layer(this, 0, this.Hd - bottomH, DW, bottomH),
       screen: new Layer(this, 0, 0, DW, this.Hd),
     };
@@ -335,8 +338,10 @@ export class Hud {
     this.layers.mid.mesh.renderOrder = 2;
     this.layers.bottom.mesh.renderOrder = 3;
     this.layers.toast.mesh.renderOrder = 4;
+    this.layers.coach.mesh.renderOrder = 4;
     this.layers.screen.mesh.renderOrder = 5;
     this.layers.toast.uniforms.opacity.value = 0;
+    this.layers.coach.mesh.visible = false;
     this._bottomKey = '';
     this._midKey = '';
     this._topAcc = 1;
@@ -382,6 +387,7 @@ export class Hud {
       this._drawMid(d);
     }
     this._animateToast(dt);
+    this._animateCoach(dt);
     this.board.update(dt);
   }
 
@@ -678,7 +684,7 @@ export class Hud {
     // 对手位置
     d.rivals.forEach((rs, i) => {
       const f = Math.max(0, Math.min(1, rs / RACE_LENGTH));
-      c.fillStyle = '#' + ACTIVE_RIVALS[i].color.toString(16).padStart(6, '0');
+      c.fillStyle = '#' + d.rivalColors[i].toString(16).padStart(6, '0');
       c.beginPath();
       c.arc(x0 + (x1 - x0) * f, py, 3.6, 0, Math.PI * 2);
       c.fill();
@@ -756,7 +762,96 @@ export class Hud {
 
   updateToastOnly(dt) {
     this._animateToast(dt);
+    this._animateCoach(dt);
     this.board.update(dt);
+  }
+
+  // ---------------- 新手引导 ----------------
+
+  // 教操作：一个沿着划动方向来回移动的箭头，加上要做什么、什么时候做。dirs：这一步认的划动方向
+  showCoach(dirs, tag, title, sub) {
+    this.clearToast();
+    const old = this.coach;
+    this.coach = { dirs, tag, title, sub, t: 0, fade: old && old.on ? old.fade : 0, on: true, nudge: 0 };
+  }
+
+  // now = true 直接消失（换局时用），否则淡出
+  hideCoach(now = false) {
+    if (!this.coach) return;
+    this.coach.on = false;
+    if (now) this.coach.fade = 0;
+  }
+
+  // 划错了方向：箭头抖一下
+  nudgeCoach() {
+    if (this.coach) this.coach.nudge = 1;
+  }
+
+  _animateCoach(dt) {
+    const co = this.coach;
+    const L = this.layers.coach;
+    if (co) {
+      co.t += dt;
+      co.nudge = Math.max(0, co.nudge - dt * 3);
+      co.fade = co.on ? Math.min(1, co.fade + dt * 6) : co.fade - dt * 6;
+      if (!co.on && co.fade <= 0) this.coach = null;
+    }
+    if (!this.coach) {
+      L.mesh.visible = false;
+      return;
+    }
+    L.mesh.visible = true;
+    L.uniforms.opacity.value = co.fade;
+    L.place(1 + (1 - co.fade) * 0.12);
+
+    const c = L.begin();
+    const cx0 = DW / 2 + Math.sin(co.nudge * 30) * co.nudge * 7;
+    const ay = L.y + 62;
+    // 箭头：从起点划到终点、渐隐，一秒左右一遍
+    const f = (co.t % 1.05) / 1.05;
+    const move = 1 - (1 - Math.min(1, f / 0.75)) ** 2;
+    const alpha = f < 0.12 ? f / 0.12 : f > 0.75 ? Math.max(0, 1 - (f - 0.75) / 0.25) : 1;
+    const travel = 44;
+    for (const dir of co.dirs) {
+      const vx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+      const vy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+      // 两边都能走时，两支箭头从中间分别往外划
+      const base = co.dirs.length > 1 ? 26 : -travel / 2;
+      const x0 = cx0 + vx * base;
+      const y0 = ay + vy * base;
+      // 划动的轨迹
+      c.strokeStyle = 'rgba(255,255,255,0.45)';
+      c.lineWidth = 5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x0, y0);
+      c.lineTo(x0 + vx * travel, y0 + vy * travel);
+      c.stroke();
+      const px = x0 + vx * travel * move;
+      const pyy = y0 + vy * travel * move;
+      c.globalAlpha = alpha;
+      c.fillStyle = ORANGE;
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(px, pyy, 24, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      arrow(c, px, pyy, dir, 26, '#ffffff');
+      c.globalAlpha = 1;
+    }
+
+    // 标签 + 标题 + 说明
+    c.font = font(13);
+    const tw = c.measureText(co.tag).width + 22;
+    const ty = L.y + 128;
+    c.fillStyle = ORANGE;
+    rrect(c, DW / 2 - tw / 2, ty - 11, tw, 22, 4);
+    c.fill();
+    text(c, co.tag, DW / 2, ty + 0.5, 13, { align: 'center', shadow: false });
+    text(c, co.title, DW / 2, ty + 44, 40, { align: 'center', italic: true, shadowColor: 'rgba(0,0,0,0.7)' });
+    text(c, co.sub, DW / 2, ty + 84, 14.5, { align: 'center', color: 'rgba(255,255,255,0.95)', shadowColor: 'rgba(0,0,0,0.75)' });
+    L.end();
   }
 
   // ---------------- 暗角 / 受击闪红 ----------------
@@ -815,9 +910,10 @@ export class Hud {
       text(c, '当前微信版本不支持好友排行榜', x + w / 2, y + h / 2 + 10, 12, { align: 'center', bold: false, color: 'rgba(255,255,255,0.6)', shadow: false });
       return;
     }
-    showFriendBoard(info, (ok) => {
-      // 用户拒绝过"使用你的微信朋友信息"：整块榜单变成一个按钮，点了去设置页打开
-      if (!ok) this.buttons.push({ id: 'auth', x, y, w, h });
+    showFriendBoard(info, (res) => {
+      // 没拿到"使用你的微信朋友信息"授权：整块榜单变成一个按钮。
+      // 用户拒绝过的，点了去设置页打开（微信不会再弹授权窗口）；其他原因失败的，点了重新请求授权
+      if (!res.ok) this.buttons.push({ id: res.denied ? 'auth' : 'authRetry', x, y, w, h });
     });
   }
 
@@ -873,6 +969,21 @@ export class Hud {
     let hint = '左右滑动变道 · 上滑跳跃 · 下滑滑铲';
     if (status === 'ready') {
       this._playButton(c, 'start', '开 始 比 赛', bx, by, bw, 58);
+      // 好友发来的挑战点了"以后再说"：在开始按钮上面留一个入口
+      if (this.pendingChallenge) {
+        const pw = 204;
+        const ph = 34;
+        const px = (DW - pw) / 2;
+        const pyy = by - 50;
+        c.fillStyle = 'rgba(18,20,23,0.78)';
+        rrect(c, px, pyy, pw, ph, ph / 2);
+        c.fill();
+        c.strokeStyle = 'rgba(255,194,71,0.7)';
+        c.lineWidth = 1;
+        c.stroke();
+        text(c, '好友的挑战还在等你  ›', DW / 2, pyy + ph / 2 + 0.5, 12.5, { align: 'center', color: '#ffc247', shadow: false });
+        this.buttons.push({ id: 'challenge', x: px, y: pyy, w: pw, h: ph });
+      }
     } else if (status === 'error') {
       this._button(c, 'retry', '加载失败 · 点击重试', bx, by, bw, 58, false);
       hint = '人物素材没有加载成功，请检查后重试';
@@ -929,7 +1040,7 @@ export class Hud {
     c.fillStyle = 'rgba(8,10,12,0.66)';
     c.fillRect(0, 0, DW, this.Hd);
 
-    const rules = ['每一局的障碍和补给都会重新随机排布', '体力耗尽即退赛，每周最好的一次成绩计入好友榜'];
+    const rules = ['每一局的障碍和补给都会重新随机排布', '体力耗尽即退赛，每周最好的一次成绩计入好友榜', '转发成绩给好友，好友能在同一条赛道上和你同场比'];
     if (ENERGY.enabled) rules.push(`每局消耗 1 点体力值，每天 ${ENERGY.dailyFree} 点，用完可${REFILL}再跑`);
     const cw = 334;
     const ch = 468 + rules.length * 19;
@@ -1017,6 +1128,45 @@ export class Hud {
     L.end();
   }
 
+  // 点好友的转发卡片进来：先问接不接受挑战。rec 是好友那一局的录像（challenge.js 解析出来的）
+  showChallenge(rec) {
+    this.screenMode = 'challenge';
+    this.buttons = [];
+    this._hideBoard();
+    const L = this.layers.screen;
+    L.mesh.visible = true;
+    const c = L.begin();
+    c.fillStyle = 'rgba(8,10,12,0.66)';
+    c.fillRect(0, 0, DW, this.Hd);
+
+    const cw = 334;
+    const ch = 400;
+    const { cx0, cy0 } = this._card(c, cw, ch);
+    const lx = cx0 + 24;
+    const rxx = cx0 + cw - 24;
+    const iw = cw - 48;
+    const dim = 'rgba(255,255,255,0.7)';
+    text(c, '好友发来挑战', lx, cy0 + 42, 28, { italic: true, shadow: false });
+    text(c, '同一条赛道，和好友的这一局同场比', lx, cy0 + 70, 12, { bold: false, color: dim, shadow: false });
+
+    // 好友的成绩
+    const ty = cy0 + 96;
+    c.fillStyle = 'rgba(255,255,255,0.06)';
+    rrect(c, lx, ty, iw, 70, 10);
+    c.fill();
+    text(c, rec.finished ? '好友的完赛用时' : '好友没能跑完', lx + 14, ty + 18, 11, { bold: false, color: 'rgba(255,255,255,0.65)', shadow: false });
+    text(c, rec.finished ? formatTime(rec.endT) : `止步 ${rec.d} m`, lx + 12, ty + 46, rec.finished ? 34 : 28, { italic: true, shadow: false });
+    text(c, rec.finished ? '比 TA 先冲线就赢' : '跑得比 TA 远就赢', rxx - 14, ty + 46, 11.5, { align: 'right', bold: false, color: '#ffc247', shadow: false });
+
+    const notes = ['好友会作为另一名跑者出现在赛道上，', '当时怎么变道、起跳、滑铲，现在就怎么跑。', '左右滑变道 · 上滑跳跃 · 下滑滑铲'];
+    notes.forEach((str, i) => text(c, str, lx, ty + 96 + i * 20 + (i === 2 ? 8 : 0), 12, { bold: false, color: i === 2 ? 'rgba(255,255,255,0.9)' : dim, shadow: false }));
+
+    const byy = cy0 + ch - 122;
+    this._playButton(c, 'accept', '接 受 挑 战', lx, byy, iw, 52);
+    this._button(c, 'decline', '以后再说', lx, byy + 62, iw, 42, false);
+    L.end();
+  }
+
   // 一张居中的深色卡片，返回它的左上角
   _card(c, cw, ch) {
     const cx0 = (DW - cw) / 2;
@@ -1071,7 +1221,8 @@ export class Hud {
 
   /**
    * @param r { finished, time, rank, total, avgSpeed, bestCombo, hits, peaks, distance, best, isRecord, weekBest,
-   *            standings: [{name, text, me}]（有电脑对手时才有；没有就在同一块位置显示微信好友本周榜） }
+   *            standings: [{name, text, me}]（有电脑对手或好友同场时才有；没有就在同一块位置显示微信好友本周榜）,
+   *            challenge: { won, text }（好友挑战的结果；不是挑战就是 null） }
    */
   showResult(r) {
     this.screenMode = 'result';
@@ -1085,7 +1236,8 @@ export class Hud {
 
     const ranked = r.total > 1 && !!r.standings;
     const cw = 334;
-    const ch = ranked ? 500 : 572;
+    const vs = ranked ? r.challenge : null;
+    const ch = ranked ? 392 + r.standings.length * 27 : 572;
     const { cx0, cy0 } = this._card(c, cw, ch);
 
     const lx = cx0 + 24;
@@ -1103,15 +1255,17 @@ export class Hud {
     };
     if (r.finished) {
       const champion = ranked && r.rank === 1;
-      text(c, champion ? '跑山之王' : '顺利完赛', lx, cy0 + 44, 30, { italic: true, shadow: false });
-      text(c, champion ? '第一个冲过终点线' : '翻过了六道山梁', lx, cy0 + 72, 12, { bold: false, color: 'rgba(255,255,255,0.7)', shadow: false });
+      const head = vs ? (vs.won ? '挑战成功' : '惜败好友') : champion ? '跑山之王' : '顺利完赛';
+      const sub = vs ? vs.text : champion ? '第一个冲过终点线' : '翻过了六道山梁';
+      text(c, head, lx, cy0 + 44, 30, { italic: true, shadow: false });
+      text(c, sub, lx, cy0 + 72, 12, { bold: false, color: vs ? '#ffc247' : 'rgba(255,255,255,0.7)', shadow: false });
       if (ranked) {
         text(c, `${r.rank}`, rxx - 22, cy0 + 50, 58, { align: 'right', italic: true, color: r.rank === 1 ? '#ffc247' : ORANGE, shadow: false });
         text(c, `/${r.total}`, rxx, cy0 + 62, 16, { align: 'right', color: 'rgba(255,255,255,0.8)', shadow: false });
       } else weekTag();
     } else {
       text(c, '体力耗尽', lx, cy0 + 44, 30, { italic: true, shadow: false, color: '#ff6b5a' });
-      text(c, `止步 ${Math.floor(r.distance)} m · ${STAGES[r.stage].name}`, lx, cy0 + 72, 12, { bold: false, color: 'rgba(255,255,255,0.7)', shadow: false });
+      text(c, `止步 ${Math.floor(r.distance)} m · ${vs ? vs.text : STAGES[r.stage].name}`, lx, cy0 + 72, 12, { bold: false, color: 'rgba(255,255,255,0.7)', shadow: false });
       if (ranked || !r.weekBest) text(c, 'DNF', rxx, cy0 + 50, 34, { align: 'right', italic: true, color: 'rgba(255,255,255,0.35)', shadow: false });
       else weekTag();
     }
@@ -1157,7 +1311,7 @@ export class Hud {
       this._placeBoard(c, lx, py0, cw - 48, 182);
       const half = (cw - 48 - 10) / 2;
       this._playButton(c, 'restart', '再 跑 一 次', lx, byy, cw - 48, 52);
-      this._button(c, 'share', '邀请好友来比', lx, byy + 62, half, 42, false);
+      this._button(c, 'share', '挑战好友', lx, byy + 62, half, 42, false);
       this._button(c, 'home', '返回首页', lx + half + 10, byy + 62, half, 42, false);
       L.end();
       return;
@@ -1179,8 +1333,13 @@ export class Hud {
     });
 
     this._hideBoard();
-    this._playButton(c, 'restart', '再 跑 一 次', cx0 + 24, byy, cw - 48, 52);
-    this._button(c, 'home', '返回首页', cx0 + 24, byy + 62, cw - 48, 42, false);
+    this._playButton(c, 'restart', vs ? '再 比 一 次' : '再 跑 一 次', lx, byy, cw - 48, 52);
+    if (vs) {
+      // 把自己刚跑的这一局发回去，让好友来追
+      const half = (cw - 48 - 10) / 2;
+      this._button(c, 'share', '回敬好友', lx, byy + 62, half, 42, false);
+      this._button(c, 'home', '返回首页', lx + half + 10, byy + 62, half, 42, false);
+    } else this._button(c, 'home', '返回首页', lx, byy + 62, cw - 48, 42, false);
     L.end();
   }
 }

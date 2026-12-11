@@ -90,9 +90,11 @@ function submit(msg) {
 function load() {
   var my = ++token;
   if (view.auth === false) {
-    // 用户拒绝了"使用你的微信朋友信息"，接口一定会失败，不用去拉
+    // 没拿到"使用你的微信朋友信息"授权，接口一定会失败，不用去拉。
+    // denied：用户拒绝过，要去设置里打开；autherr：别的原因没授权成功（authMsg 是微信给的原因），可以重试
     rows = null;
-    status = 'denied';
+    status = view.denied === false ? 'autherr' : 'denied';
+    failText = view.authMsg || '';
     draw();
     return;
   }
@@ -296,6 +298,15 @@ function drawRow(row, y, W) {
   }
 }
 
+// 把微信给的失败原因变成一行能放进宽 W、字号 size 的文字；常见的几种换成中文说明
+function reason(msg, W, size) {
+  var str = String(msg);
+  if (/privacy agreement|not declared/i.test(str)) str = '小游戏后台的隐私保护指引里还没有声明「微信朋友关系」';
+  else if (/privacy permission/i.test(str)) str = '还没有同意小游戏的隐私保护指引';
+  ctx.font = font(size);
+  return fit(str, W);
+}
+
 function message(main, sub, W, H) {
   var cy = HEAD_H + (H - HEAD_H) / 2;
   text(main, W / 2, cy - (sub ? 9 : 0), 13, 'rgba(255,255,255,0.85)', 'center', true);
@@ -320,11 +331,19 @@ function draw() {
   ctx.fillRect(0, HEAD_H - 4, W, 1);
 
   if (status === 'loading' || status === 'idle') return message('正在加载好友成绩…', '', W, H);
-  if (status === 'denied') return message('还没有授权使用微信朋友信息', '点这里去开启，就能看到好友的成绩', W, H);
-  if (status === 'fail') {
-    if (/auth|deny|denied|scope/i.test(failText)) return message('还没有授权使用微信朋友信息', '点这里去开启，就能看到好友的成绩', W, H);
-    return message('好友榜暂时加载不出来', failText ? String(failText).slice(0, 44) : '请稍后再试', W, H);
+  if (status === 'denied') {
+    message('还没有授权使用微信朋友信息', '点这里去设置里开启，就能看到好友的成绩', W, H);
+    // 微信记着"拒绝过"，直到把游戏从最近使用里删掉为止；设置页里要是没有这个开关，只有这一个办法
+    text(reason('设置里没有这个开关？从微信「最近使用」里删除本游戏后重进', W, 9.5), W / 2, H - 10, 9.5, 'rgba(255,255,255,0.4)', 'center');
+    return;
   }
+  if (status === 'autherr') {
+    message('微信朋友信息授权没有成功', '点这里再试一次', W, H);
+    // 微信给的原因写在最下面，方便排查
+    if (failText) text(reason(failText, W, 9.5), W / 2, H - 10, 9.5, 'rgba(255,255,255,0.4)', 'center');
+    return;
+  }
+  if (status === 'fail') return message('好友榜暂时加载不出来', failText ? reason(failText, W, 11) : '请稍后再试', W, H);
   if (!rows || !rows.length) return message('本周还没有人上榜', '跑完一局，你就是第一个', W, H);
 
   var selfRow = null;

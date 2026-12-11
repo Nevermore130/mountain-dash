@@ -15,7 +15,10 @@ export const PLAYER = {
   laneSnap: 22, // 越大越跟手：横向速度 = 离目标的距离 × laneSnap，夹在 laneMinSpeed 和 laneSpeed 之间
   laneMinSpeed: 5,
   laneFollow: 0.42, // 手指还没滑到变道的程度时，跑者最多先朝那边靠出多少（占跑线间距的比例）
-  staminaDrain: 0.78, // 每秒基础体力消耗 (%)
+  accel: 10, // 起跑、撞后恢复时的加速度 m/s²
+  peakAccel: 18, // 巅峰状态下的加速度
+  decel: 12, // 加速结束后回落到正常速度的减速度
+  staminaDrain: 1.2, // 每秒基础体力消耗 (%)
   hitStamina: 12, // 撞到障碍扣的体力 (%)
   hitSlow: 0.38, // 撞到障碍后速度保留比例
   invulnerable: 1.4, // 撞后无敌时间
@@ -43,7 +46,7 @@ export const STAGES = [
     name: '山脚热身',
     from: 0,
     to: 300,
-    speed: 9.5,
+    speed: 19,
     grade: 0.03,
     gap: 1.95,
     biome: { pine: 6, leaf: 14, rock: 8, grass: 1.0, bush: 10, flower: 1.0, rocky: 0, snow: 0 },
@@ -65,7 +68,7 @@ export const STAGES = [
     name: '第一道山脊',
     from: 300,
     to: 650,
-    speed: 10.5,
+    speed: 21,
     grade: 0.08,
     gap: 1.7,
     biome: { pine: 16, leaf: 8, rock: 14, grass: 0.9, bush: 8, flower: 0.6, rocky: 0.15, snow: 0 },
@@ -87,7 +90,7 @@ export const STAGES = [
     name: '密林穿越',
     from: 650,
     to: 1050,
-    speed: 11.5,
+    speed: 23,
     grade: 0.04,
     gap: 1.5,
     biome: { pine: 64, leaf: 10, rock: 10, grass: 0.7, bush: 14, flower: 0.2, rocky: 0, snow: 0 },
@@ -109,7 +112,7 @@ export const STAGES = [
     name: '碎石陡坡',
     from: 1050,
     to: 1400,
-    speed: 12.2,
+    speed: 24.4,
     grade: 0.12,
     gap: 1.4,
     biome: { pine: 5, leaf: 0, rock: 46, grass: 0.35, bush: 4, flower: 0.1, rocky: 1, snow: 0 },
@@ -131,7 +134,7 @@ export const STAGES = [
     name: '云端山脊',
     from: 1400,
     to: 1750,
-    speed: 13,
+    speed: 26,
     grade: 0.05,
     gap: 1.3,
     biome: { pine: 8, leaf: 0, rock: 30, grass: 0.5, bush: 3, flower: 0.3, rocky: 0.55, snow: 1 },
@@ -153,7 +156,7 @@ export const STAGES = [
     name: '冲刺终点',
     from: 1750,
     to: 2000,
-    speed: 14,
+    speed: 28,
     grade: -0.07,
     gap: 1.2,
     biome: { pine: 20, leaf: 12, rock: 12, grass: 0.9, bush: 10, flower: 0.8, rocky: 0, snow: 0.15 },
@@ -189,6 +192,14 @@ export const RIVALS = [
 // 相关逻辑（避障 AI、名次、成绩榜）都还在，改成 true 就恢复三个电脑对手
 export const RIVALS_ENABLED = false;
 export const ACTIVE_RIVALS = RIVALS_ENABLED ? RIVALS : [];
+
+// 好友挑战：好友转发来的那一局会被还原成赛道上的另一名跑者（录像格式见 challenge.js）
+export const CHALLENGE = {
+  name: '好友', // 头顶名牌和成绩榜上的称呼（游戏拿不到好友的微信昵称）
+  model: 'afeng', // 用哪个人物模型（minigame/assets/runners/<model>.glb）
+  color: 0x2f7fd8, // 成绩榜 / 进度条上代表这名跑者的颜色（和上衣一致）
+  side: 0.85, // 和玩家挤在同一条跑线上时，往旁边让开多少米，免得两个人叠在一起
+};
 
 // 体力值：每开一局比赛消耗 1 点，每天 0 点（北京时间）恢复；用完后转发给微信好友（或看一段激励视频广告）临时加一点。
 // 注意它和比赛里的"体力"（跑步时的体力条）是两回事

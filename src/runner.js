@@ -82,14 +82,17 @@ function skinned(material, skeleton) {
 // ---------------------------------------------------------------------------
 
 // 读入共用动画和各选手的模型 / 贴图。任何一个文件失败都会 reject
+// names 里可以写成 "别名=文件名"：同一个模型文件再读一份、用别名登记（一份模型只能给一名跑者用）
 export function loadRunnerLibrary(names) {
-  const one = (name) =>
-    Promise.all([loadGLB(DIR + name + '.glb'), loadTexture(DIR + name + '_body.jpg'), loadTexture(DIR + name + '_extras.jpg')]).then(([gltf, body, extras]) => ({ gltf, body, extras }));
+  const one = (entry) => {
+    const name = entry.split('=').pop();
+    return Promise.all([loadGLB(DIR + name + '.glb'), loadTexture(DIR + name + '_body.jpg'), loadTexture(DIR + name + '_extras.jpg')]).then(([gltf, body, extras]) => ({ gltf, body, extras }));
+  };
   return Promise.all([loadGLB(DIR + 'anims.glb'), ...names.map(one)]).then(([anims, ...models]) => {
     const extras = anims.scene.userData;
     const lib = { clips: {}, pelvisRest: extras.pelvisRest, contacts: extras.contacts || { jog: 0, sprint: 0 }, models: {} };
     for (const clip of anims.animations) lib.clips[clip.name] = clip;
-    names.forEach((n, i) => (lib.models[n] = models[i]));
+    names.forEach((n, i) => (lib.models[n.split('=')[0]] = models[i]));
     return lib;
   });
 }
@@ -113,6 +116,9 @@ const LOOPS = ['idle', 'crouch', 'jog', 'sprint', 'slide_loop', 'cheer'];
 // 一个完整步态周期（两步）的时长：刚起步 / 全速
 const CYCLE_SLOW = 0.7;
 const CYCLE_FAST = 0.54;
+// 跑得比这更快时按速度加快步频（最多快七成），不然一步迈得太远，看起来脚底在打滑
+const FAST_SPEED = 15;
+const MAX_CADENCE = 1.7;
 // 各段一次性动作从片段的哪一秒开始播（跳过原动画里游戏用不上的预备部分）
 const JUMP_FROM = 0.14; // 起跳：跳过下蹲蓄力，直接从蹬地开始
 const LAND_FROM = 0.1; // 落地：从脚刚着地开始
@@ -261,7 +267,7 @@ export class Runner {
     this._down = down;
 
     // ---- 这一帧各动作该占多少 ----
-    const fast = clamp01((speed - 8.5) / 4.5);
+    const fast = clamp01((speed - 9) / (FAST_SPEED - 9));
     let rate = 10;
     if (sliding) {
       rate = 22;
@@ -318,7 +324,8 @@ export class Runner {
 
     // ---- 两套跑步动画共用一个相位，脚步才对得上 ----
     const running = W.jog + W.sprint > 0.02;
-    if (running) this.phase = (this.phase + dt / (CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * fast)) % 1;
+    const cadence = Math.min(MAX_CADENCE, Math.max(1, speed / FAST_SPEED));
+    if (running) this.phase = (this.phase + (dt * cadence) / (CYCLE_SLOW + (CYCLE_FAST - CYCLE_SLOW) * fast)) % 1;
     for (const key of ['jog', 'sprint']) {
       const a = A[key];
       a.timeScale = 0;

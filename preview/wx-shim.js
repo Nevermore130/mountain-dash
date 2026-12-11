@@ -84,6 +84,12 @@
   window.GameGlobal = window;
   window.__MD_OPTS = opts;
 
+  // 好友挑战：预览地址带上 ?c=<录像> 相当于点好友的转发卡片冷启动；
+  // window.__wxShow({ c: '...' }) 相当于游戏已经开着时点卡片切回来
+  const launchQuery = {};
+  if (query.get('c')) launchQuery.c = query.get('c');
+  window.__wxShow = (q) => showHandlers.forEach((cb) => cb({ query: q || {} }));
+
   window.wx = {
     createCanvas() {
       canvasCount += 1;
@@ -116,6 +122,7 @@
     onKeyDown: (cb) => keyHandlers.push(cb),
     onShow: (cb) => showHandlers.push(cb),
     onHide: (cb) => hideHandlers.push(cb),
+    getLaunchOptionsSync: () => ({ scene: launchQuery.c ? 1007 : 1001, query: launchQuery }),
     onWindowResize: (cb) => resizeHandlers.push(cb),
     createWebAudioContext() {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -171,20 +178,31 @@
     // ---- 好友排行榜相关（模拟）----
     getOpenDataContext: () => openDataContext,
     getSetting({ success }) {
-      setTimeout(() => success && success({ authSetting: friendAuth === 'granted' ? { 'scope.WxFriendInteraction': true } : {} }), 0);
+      // 和真机一样：同意过是 true，拒绝过是 false，从来没成功弹过授权窗口就没有这一项
+      const authSetting = {};
+      if (friendAuth === 'granted') authSetting['scope.WxFriendInteraction'] = true;
+      else if (friendAuth === 'denied') authSetting['scope.WxFriendInteraction'] = false;
+      setTimeout(() => success && success({ authSetting }), 0);
     },
     authorize({ success, fail }) {
-      // 真机上第一次会弹窗；这里 friends=deny 模拟"之前拒绝过"，其余情况直接同意
+      // 真机上第一次会弹窗；这里 friends=deny 模拟"之前拒绝过"，friends=noprivacy 模拟后台的隐私保护指引里
+      // 没声明"微信朋友关系"（弹不出授权窗口，直接失败；window.__privacyFix() 模拟补上声明），其余情况直接同意
+      window.__authAsked = (window.__authAsked || 0) + 1; // 向微信请求过几次授权
       setTimeout(() => {
         if (friendAuth === 'denied') return fail && fail({ errMsg: 'authorize:fail auth deny' });
+        if (friendAuth === 'noprivacy') return fail && fail({ errno: 112, errMsg: 'authorize:fail api scope is not declared in the privacy agreement' });
         friendAuth = 'granted';
         if (success) success({});
       }, 0);
     },
     openSetting({ success }) {
-      // 模拟用户在设置页里把开关打开了
-      friendAuth = 'granted';
-      setTimeout(() => success && success({ authSetting: { 'scope.WxFriendInteraction': true } }), 0);
+      // 模拟用户在设置页里把开关打开了；friends=stuck 模拟设置页里没有这个开关（什么也改不了）。
+      // window.__settingOpened 记下打开过几次设置页
+      window.__settingOpened = (window.__settingOpened || 0) + 1;
+      if (friendMode !== 'stuck') friendAuth = 'granted';
+      const authSetting = {};
+      if (friendAuth === 'granted') authSetting['scope.WxFriendInteraction'] = true;
+      setTimeout(() => success && success({ authSetting }), 0);
     },
     // ---- 转发给好友（模拟）----
     // 和真机一样：拉起转发面板时游戏切到后台（onHide），发送或取消后回到前台（onShow）。
@@ -319,10 +337,13 @@
   // ---------------- 开放数据域（模拟） ----------------
   // 把 minigame/openDataContext/index.js 原样放进一个只看得到假 wx 的函数里跑；好友数据是下面编的。
   // 预览地址可以加参数：friends=0 没有好友上榜；friends=20 好友很多；friends=deny 拒绝过授权；friends=fail 接口报错；
-  // self=noid 拿不到自己的 openId
+  // friends=noprivacy 授权窗口弹不出来（隐私保护指引里没声明）；friends=stuck 拒绝过授权、设置页里又没有开关；self=noid 拿不到自己的 openId
   const sharedCanvas = document.createElement('canvas');
   const friendMode = opts.friends;
-  let friendAuth = friendMode === 'deny' ? 'denied' : 'unknown';
+  let friendAuth = friendMode === 'deny' || friendMode === 'stuck' ? 'denied' : friendMode === 'noprivacy' ? 'noprivacy' : 'unknown';
+  window.__privacyFix = () => {
+    if (friendAuth === 'noprivacy') friendAuth = 'unknown';
+  };
   let onOpenMessage = null;
   const pendingMessages = [];
   const openDataContext = {
