@@ -105,9 +105,20 @@ minigame/               微信小游戏工程（开发者工具导入这个目�
   openDataContext/      开放数据域：绘制好友排行榜
   assets/runners/       人物模型、贴图和动画
 preview/                浏览器预览页和微信接口垫片
+design/                 游戏头像、角色头像和 Logo
 scripts/                打包脚本和预览服务器
 tools/runner-assets/    把原始人物素材加工成游戏用文件的脚本
 ```
+
+## 游戏头像与 Logo
+
+<p>
+  <a href="design/avatar-1024.png"><img src="design/avatar-144.png" width="96" alt="夕阳下的越野跑者" /></a>
+  <a href="design/avatar-character-1024.png"><img src="design/avatar-character-144.png" width="96" alt="跑者头像" /></a>
+  <a href="design/avatar-logo-1024.png"><img src="design/avatar-logo-144.png" width="96" alt="雪山跑者 Logo" /></a>
+</p>
+
+点击缩略图可查看 1024 × 1024 的大图。[游戏主头像](design/avatar-512.png) 另有 512 × 512 版本。浏览器预览页使用 144 × 144 的 Logo 作为标签页图标。
 
 ## 像素场景素材
 
