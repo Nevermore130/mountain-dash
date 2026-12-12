@@ -1,19 +1,19 @@
 # 山野疾驰 Mountain Dash
 
-一款越野跑题材的 3D 跑酷微信小游戏：在 2000 米的山径上滑动变道、跳跃、滑铲，管理体力跑完六个赛段，再和微信好友比本周成绩。
+一款像素风 3D 越野跑酷微信小游戏。在 2000 米的山径上滑动变道、跳跃、滑铲，管理体力跑完六个赛段，再和微信好友比本周成绩。
 
 用 [Three.js](https://threejs.org/) 渲染，esbuild 打包，不依赖游戏引擎，没有后端服务。
 
 <p>
-  <img src="docs/screenshots/home.jpg" width="200" alt="首页" />
-  <img src="docs/screenshots/slide.jpg" width="200" alt="下滑滑铲" />
-  <img src="docs/screenshots/ridge.jpg" width="200" alt="云端山脊" />
-  <img src="docs/screenshots/peak.jpg" width="200" alt="巅峰状态" />
+  <img src="docs/screenshots/pixel-home.png" width="200" alt="像素起点" />
+  <img src="docs/screenshots/pixel-slide.png" width="200" alt="下滑穿过横木" />
+  <img src="docs/screenshots/pixel-ridge.png" width="200" alt="云端山脊跳跃" />
+  <img src="docs/screenshots/pixel-finish.png" width="200" alt="日落冲刺" />
 </p>
 
 ## 玩法
 
-- **操作**：左右滑动变道绕开落石，上滑跳过倒木，下滑从横倒的树干下钻过。
+- **操作**：左右滑动变道绕开落石，看到橙色上箭头就上滑跳过倒木，看到蓝色下箭头就下滑从横木下钻过。
 - **新手引导**：第一次遇到每种障碍时，跑到正好该操作的位置会放慢直到停住，提示怎么划，划对了才继续；三种操作各教一次。
 - **体力**：奔跑持续消耗体力，上坡更快，撞到障碍会减速并扣体力；体力耗尽即退赛。
 - **补给**：能量胶（回体力并加速）、水（攒满 3 瓶进入无敌的“巅峰状态”）、登山杖（挡一次碰撞），沿途和补给站拾取。
@@ -88,7 +88,12 @@ src/                    游戏源码
   game.js               状态机、玩家与对手逻辑、跟拍相机
   config.js             赛段、手感、体力值等全部数值
   hud.js                界面：首页、比赛 HUD、成绩页、好友榜容器
+  arcade.js lettering.js  像素字标、计时数字与按钮
+  pixelWorld.js         场景像素网格、跑者描边和画面合成
   terrain.js sky.js     地形、山径、天空与大气
+  props.js textures.js  沿途的树木、花草、岩石与路旗
+  panorama.js           分层远山与流云
+  courseArt.js          起终点门架、木障与补给的像素素材
   obstacles.js          障碍与补给的排布和模型
   runner.js             人物模型与动画
   social.js             本周成绩、好友榜请求、转发
@@ -103,6 +108,17 @@ preview/                浏览器预览页和微信接口垫片
 scripts/                打包脚本和预览服务器
 tools/runner-assets/    把原始人物素材加工成游戏用文件的脚本
 ```
+
+## 像素场景素材
+
+游戏在启动时用代码绘制像素贴图，分块复用沿途物件。场景按竖屏比例渲染到最多 195 × 448 的像素网格，再用最近邻采样放大。界面文字单独绘制。
+
+[17 张透明 PNG](docs/pixels/) 供预览和复用。修改 `src/textures.js`、`src/panorama.js` 或 `src/courseArt.js` 后，执行 `node scripts/export-pixels.mjs` 即可更新导出文件。游戏直接使用源码生成的纹理，导出的 PNG 不占用微信主包。
+
+- `mountains.png` 和 `clouds.png` 是可横向循环的 1024 × 256 远景图层。
+- 树木、花草和路旗按底部居中放置。补给图标以中心为锚点，始终朝向镜头。
+- `jump-atlas.png` 和 `slide-atlas.png` 是木障 UV 图集。左侧 64 × 192 为树皮，右上依次为 20 × 20 年轮和 20 × 18 方向牌。
+- 山径用地形着色器绘制，岩石用分面几何体生成，跑者沿用原有模型和骨骼动画。
 
 ## 重新生成人物素材
 

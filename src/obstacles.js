@@ -1,10 +1,10 @@
 // 赛道上的障碍、沿途补给（能量胶 / 水 / 登山杖）、补给站与起终点拱门
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { logModels, supply, gate } from './courseArt.js';
 import { AID_STATIONS, LANE_W, RACE_LENGTH, STAGES, stageIndexAt } from './config.js';
-import { cx, py, heading } from './track.js';
-import { mulberry32, vnoise } from './noise.js';
-import { addWorldGrain, buildRock, paint, srgb } from './props.js';
+import { cx, py, heading, grade } from './track.js';
+import { mulberry32 } from './noise.js';
+import { buildRock } from './props.js';
 import { createCanvas } from './platform.js';
 import { decodeMap } from './matutil.js';
 
@@ -259,161 +259,15 @@ export function planRow(row, lane, avoidLane = null) {
 
 // ---------------- 模型 ----------------
 
-function buildLogGeometry() {
-  // 单位长度沿 X 轴，使用时缩放 x
-  const g = new THREE.CylinderGeometry(0.3, 0.3, 1, 12, 8, false);
-  g.deleteAttribute('uv');
-  const bark = srgb(0.25, 0.18, 0.12);
-  const barkLight = srgb(0.4, 0.31, 0.22);
-  const wood = srgb(0.74, 0.6, 0.41);
-  const woodDark = srgb(0.5, 0.37, 0.24);
-  const pos = g.attributes.position;
-  const nrm = g.attributes.normal;
-  // 侧面做一点不规则
-  for (let i = 0; i < pos.count; i++) {
-    if (Math.abs(nrm.getY(i)) > 0.5) continue;
-    const a = Math.atan2(pos.getZ(i), pos.getX(i));
-    const d = 0.88 + 0.24 * vnoise(Math.cos(a) * 1.6 + 5, pos.getY(i) * 5 + Math.sin(a) * 1.6);
-    pos.setX(i, pos.getX(i) * d);
-    pos.setZ(i, pos.getZ(i) * d);
-  }
-  paint(g, (p, n) => {
-    if (Math.abs(n.y) > 0.5) {
-      const r = Math.sqrt(p.x * p.x + p.z * p.z) / 0.3;
-      return woodDark.clone().lerp(wood, 0.5 + 0.5 * Math.sin(r * 16));
-    }
-    return bark.clone().lerp(barkLight, vnoise(p.y * 9, Math.atan2(p.z, p.x) * 3));
-  });
-  g.computeVertexNormals();
-  g.rotateZ(Math.PI / 2);
-  return g;
-}
-
-function buildOverGeometry() {
-  const parts = [];
-  const bark = srgb(0.24, 0.18, 0.13);
-  const barkLight = srgb(0.38, 0.3, 0.22);
-  const trunk = new THREE.CylinderGeometry(0.2, 0.25, 10.5, 10, 10, false);
-  trunk.deleteAttribute('uv');
-  paint(trunk, (p) => bark.clone().lerp(barkLight, vnoise(p.y * 3, Math.atan2(p.z, p.x) * 3)));
-  trunk.rotateZ(Math.PI / 2);
-  parts.push(trunk.toNonIndexed());
-  // 断枝
-  const rnd = mulberry32(77);
-  for (let i = 0; i < 5; i++) {
-    const stub = new THREE.CylinderGeometry(0.02, 0.05, 0.5 + rnd() * 0.5, 5, 1, false);
-    stub.deleteAttribute('uv');
-    paint(stub, () => bark.clone().multiplyScalar(0.8 + rnd() * 0.5));
-    stub.translate(0, 0.35, 0);
-    stub.rotateX((rnd() - 0.5) * 1.6);
-    stub.rotateZ((rnd() - 0.5) * 0.8);
-    stub.translate(-4 + i * 2 + rnd(), 0.1, 0);
-    parts.push(stub.toNonIndexed());
-  }
-  // 挂在树干上的橙白路标带，提醒"从下面钻"
-  const orange = srgb(1.0, 0.38, 0.04);
-  const white = srgb(0.96, 0.96, 0.94);
-  for (let i = 0; i < 9; i++) {
-    const x = -2.8 + i * 0.7;
-    const len = 0.34 + rnd() * 0.16;
-    const rib = new THREE.PlaneGeometry(0.085, len, 1, 2);
-    rib.deleteAttribute('uv');
-    const col = i % 2 === 0 ? orange : white;
-    paint(rib, () => col.clone());
-    rib.rotateY((rnd() - 0.5) * 0.9);
-    rib.translate(x, -0.2 - len / 2, (rnd() - 0.5) * 0.08);
-    parts.push(rib.toNonIndexed());
-  }
-  const g = mergeGeometries(parts);
-  g.computeBoundingSphere();
-  return g;
-}
-
-function buildGelGeometry() {
-  const body = new THREE.BoxGeometry(0.3, 0.42, 0.1, 1, 3, 1);
-  body.deleteAttribute('uv');
-  const orange = srgb(1.0, 0.5, 0.05);
-  const dark = srgb(0.1, 0.1, 0.12);
-  const light = srgb(1.0, 0.86, 0.3);
-  paint(body, (p) => (p.y > 0.12 ? dark.clone() : p.y < -0.1 ? light.clone() : orange.clone()));
-  // 上窄下宽，像一袋能量胶
-  const pos = body.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    const k = y > 0.12 ? 0.62 : 1;
-    pos.setX(i, pos.getX(i) * k);
-    pos.setZ(i, pos.getZ(i) * (y > 0.12 ? 0.5 : 1));
-  }
-  const capG = new THREE.CylinderGeometry(0.035, 0.035, 0.07, 8);
-  capG.deleteAttribute('uv');
-  paint(capG, () => srgb(0.95, 0.95, 0.95));
-  capG.translate(0, 0.245, 0);
-  const g = mergeGeometries([body.toNonIndexed(), capG.toNonIndexed()]);
-  g.computeVertexNormals();
-  return g;
-}
-
-// 一瓶水：蓝色瓶身、白色标签、深蓝瓶盖
-function buildWaterGeometry() {
-  const blue = srgb(0.2, 0.58, 0.95);
-  const light = srgb(0.72, 0.9, 1.0);
-  const label = srgb(0.97, 0.98, 1.0);
-  const cap = srgb(0.06, 0.2, 0.55);
-  const body = new THREE.CylinderGeometry(0.125, 0.115, 0.4, 12, 6, false);
-  body.deleteAttribute('uv');
-  paint(body, (p) => (Math.abs(p.y) < 0.075 ? label.clone() : blue.clone().lerp(light, p.y > 0 ? 0.35 : 0)));
-  const neck = new THREE.CylinderGeometry(0.055, 0.125, 0.1, 12, 1, true);
-  neck.deleteAttribute('uv');
-  paint(neck, () => light.clone());
-  neck.translate(0, 0.25, 0);
-  const capG = new THREE.CylinderGeometry(0.062, 0.062, 0.08, 10);
-  capG.deleteAttribute('uv');
-  paint(capG, () => cap.clone());
-  capG.translate(0, 0.335, 0);
-  const g = mergeGeometries([body.toNonIndexed(), neck.toNonIndexed(), capG.toNonIndexed()]);
-  g.translate(0, -0.08, 0);
-  g.computeVertexNormals();
-  return g;
-}
-
-// 一副交叉的登山杖
-function buildPoleGeometry() {
-  const shaft = srgb(0.84, 0.86, 0.9);
-  const accent = srgb(0.92, 0.2, 0.1);
-  const grip = srgb(0.07, 0.07, 0.09);
-  const parts = [];
-  for (const side of [-1, 1]) {
-    const sh = new THREE.CylinderGeometry(0.03, 0.02, 0.92, 6, 4, false);
-    sh.deleteAttribute('uv');
-    paint(sh, (p) => (p.y > 0.1 ? accent.clone() : shaft.clone()));
-    const gr = new THREE.CylinderGeometry(0.05, 0.042, 0.2, 8, 1, false);
-    gr.deleteAttribute('uv');
-    paint(gr, () => grip.clone());
-    gr.translate(0, 0.52, 0);
-    const basket = new THREE.CylinderGeometry(0.085, 0.085, 0.02, 10, 1, false);
-    basket.deleteAttribute('uv');
-    paint(basket, () => grip.clone());
-    basket.translate(0, -0.36, 0);
-    const one = mergeGeometries([sh.toNonIndexed(), gr.toNonIndexed(), basket.toNonIndexed()]);
-    one.rotateZ(side * 0.32);
-    one.translate(0, 0, side * 0.04);
-    parts.push(one);
-  }
-  const g = mergeGeometries(parts);
-  g.computeVertexNormals();
-  return g;
-}
-
-// 三种补给各自的模型、自发光颜色和光晕颜色
 const ITEM_LOOK = {
-  gel: { build: buildGelGeometry, emissive: 0xff6a00, intensity: 0.35, glow: 0xffa040, size: 1.5 },
-  water: { build: buildWaterGeometry, emissive: 0x1b78ff, intensity: 0.5, glow: 0x4fb8ff, size: 1.7 },
-  pole: { build: buildPoleGeometry, emissive: 0x30b84a, intensity: 0.45, glow: 0x86ff7a, size: 1.9 },
+  gel: { glow: 0xffab18, size: 1.7 },
+  water: { glow: 0x42c7ff, size: 1.8 },
+  pole: { glow: 0x86ff7a, size: 1.9 },
 };
 
 let glowShared = null;
 
-// 一团柔和的加色光晕（补给外圈、巅峰状态时跑者身上的光）
+// 分层的加色光晕（补给外圈、巅峰状态时跑者身上的光）
 export function createGlow(color, size, opacity = 0.55) {
   if (!glowShared) glowShared = buildGlowTexture();
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowShared, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
@@ -422,22 +276,22 @@ export function createGlow(color, size, opacity = 0.55) {
 }
 
 function buildGlowTexture() {
-  const N = 64;
+  const N = 32;
   const data = new Uint8Array(N * N * 4);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const dx = (x + 0.5) / N - 0.5;
       const dy = (y + 0.5) / N - 0.5;
       const r = Math.sqrt(dx * dx + dy * dy) * 2;
-      const a = Math.pow(Math.max(0, 1 - r), 2.2);
+      const a = r < 0.4 ? 0.42 : r < 0.6 ? 0.21 : r < 0.73 ? 0.105 : 0;
       const i = (y * N + x) * 4;
       data[i] = data[i + 1] = data[i + 2] = 255;
       data[i + 3] = Math.round(255 * a);
     }
   }
   const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
   t.needsUpdate = true;
   return t;
 }
@@ -464,11 +318,10 @@ export class ObstacleField {
     this.group = new THREE.Group();
     scene.add(this.group);
 
-    const woodMat = addWorldGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide }), 1.6, 0.5);
-    const rockMat = addWorldGrain(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }), 0.9, 0.5);
+    const rockMat = new THREE.MeshBasicMaterial({ vertexColors: true });
     const rockGeos = [buildRock(21, 2), buildRock(34, 2), buildRock(55, 2)];
-    const logGeo = buildLogGeometry();
-    const overGeo = buildOverGeometry();
+    const logs = logModels(false);
+    const overhead = logModels(true)[3];
     const shadowed = (m) => {
       m.castShadow = true;
       m.receiveShadow = true;
@@ -480,16 +333,18 @@ export class ObstacleField {
       this.group.add(m);
       return m;
     });
-    this.logPool = new Pool(() => {
-      const m = shadowed(new THREE.Mesh(logGeo, woodMat));
-      // 先绕自身轴线滚动，再按山径朝向偏航
-      m.rotation.order = 'YXZ';
-      this.group.add(m);
-      return m;
-    });
+    this.logPools = logs.map(
+      (model) =>
+        new Pool(() => {
+          const m = model.clone();
+          this.group.add(m);
+          return m;
+        })
+    );
     this.overPool = new Pool(() => {
       const g = new THREE.Group();
-      g.add(shadowed(new THREE.Mesh(overGeo, woodMat)));
+      const beam = overhead.clone();
+      g.add(beam);
       const a = shadowed(new THREE.Mesh(rockGeos[0], rockMat));
       a.position.set(-4.7, -0.9, 0);
       a.scale.set(1.0, 1.5, 1.1);
@@ -505,17 +360,15 @@ export class ObstacleField {
     this.itemPools = {};
     for (const type in ITEM_LOOK) {
       const look = ITEM_LOOK[type];
-      const geo = look.build();
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1, emissive: look.emissive, emissiveIntensity: look.intensity });
+      const mat = decodeMap(new THREE.SpriteMaterial({ map: supply(type), alphaTest: 0.5, transparent: false }));
       const glowMat = createGlow(look.glow, 1).material;
       this.itemPools[type] = new Pool(() => {
         const g = new THREE.Group();
-        const m = new THREE.Mesh(geo, mat);
-        m.castShadow = true;
+        const m = new THREE.Sprite(mat);
+        m.scale.set(0.89, 0.89, 1);
         const glow = new THREE.Sprite(glowMat);
         glow.scale.set(look.size, look.size, 1);
         g.add(m, glow);
-        g.userData.body = m;
         this.group.add(g);
         return g;
       });
@@ -564,7 +417,7 @@ export class ObstacleField {
       const g = this.overPool.get();
       const flip = rnd() < 0.5;
       g.position.set(c0, baseY + 1.52, -s);
-      g.rotation.set(0, yaw + (flip ? Math.PI : 0), 0.045);
+      g.rotation.set(0, yaw, flip ? 0.035 : -0.035);
       visual.push({ obj: g, pool: this.overPool });
     }
 
@@ -579,13 +432,12 @@ export class ObstacleField {
       while (j + 1 < 3 && cells[j + 1] === LOG) j++;
       const lanes = j - i + 1;
       const center = ((i + j) / 2 - 1) * LANE_W;
-      const len = lanes === 3 ? 7.4 : lanes * LANE_W + 0.25;
-      const m = this.logPool.get();
+      const m = this.logPools[lanes].get();
       const thick = 0.92 + rnd() * 0.2;
-      m.scale.set(len, thick, thick);
+      m.scale.set(1, thick, thick);
       m.position.set(c0 + center, baseY + 0.27 * thick, -s);
-      m.rotation.set(rnd() * 6.28, yaw + (rnd() - 0.5) * (lanes === 3 ? 0.14 : 0.04), 0);
-      visual.push({ obj: m, pool: this.logPool });
+      m.rotation.set(0, yaw + (rnd() - 0.5) * (lanes === 3 ? 0.14 : 0.04), 0);
+      visual.push({ obj: m, pool: this.logPools[lanes] });
       i = j + 1;
     }
 
@@ -633,35 +485,12 @@ export class ObstacleField {
     for (let i = this.firstItem; i < this.nextItem; i++) {
       const it = items[i];
       if (!it.visual) continue;
-      it.visual.userData.body.rotation.y = time * 2.4 + i;
       it.visual.position.y = py(it.s) + it.y + Math.sin(time * 3 + i * 1.7) * 0.07;
     }
   }
 }
 
 // ---------------- 起终点拱门 ----------------
-
-function bannerTexture(title, sub) {
-  // 尺寸必须是 2 的幂：WebGL1 下非 2 的幂贴图不能生成 mipmap
-  const c = createCanvas(1024, 256);
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#16191c';
-  ctx.fillRect(0, 0, 1024, 256);
-  ctx.fillStyle = '#ff6a13';
-  ctx.fillRect(0, 0, 1024, 18);
-  ctx.fillRect(0, 238, 1024, 18);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'italic bold 136px sans-serif';
-  ctx.fillText(title, 512 - 150, 134);
-  ctx.fillStyle = '#ff6a13';
-  ctx.font = 'bold 112px sans-serif';
-  ctx.fillText(sub, 512 + 290, 134);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.NoColorSpace;
-  return t;
-}
 
 function checkerTexture() {
   const c = createCanvas(256, 32);
@@ -687,7 +516,7 @@ function aidAssets() {
   // 尺寸必须是 2 的幂
   const c = createCanvas(1024, 128);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#1463c8';
+  ctx.fillStyle = '#223254';
   ctx.fillRect(0, 0, 1024, 128);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 1024, 10);
@@ -697,7 +526,7 @@ function aidAssets() {
   ctx.font = 'bold 78px sans-serif';
   ctx.fillText('补给站', 250, 66);
   ctx.fillStyle = '#ffd24a';
-  ctx.font = 'italic bold 66px sans-serif';
+  ctx.font = 'bold 66px monospace';
   ctx.fillText('AID STATION', 690, 66);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.NoColorSpace;
@@ -707,7 +536,7 @@ function aidAssets() {
     bannerGeo: new THREE.PlaneGeometry(8.2, 1.02),
     poleMat: new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.5, metalness: 0.3 }),
     footMat: new THREE.MeshStandardMaterial({ color: 0x1c1f23, roughness: 0.7 }),
-    bannerMat: decodeMap(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3 })),
+    bannerMat: decodeMap(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })),
   };
   return aidShared;
 }
@@ -733,40 +562,18 @@ export function createAidStation(s) {
   return g;
 }
 
-export function createArch(s, title, sub, tubeColor) {
+export function createArch(s, title) {
   const g = new THREE.Group();
-  const R = 4.3;
-  const tube = new THREE.Mesh(
-    new THREE.TorusGeometry(R, 0.46, 12, 36, Math.PI),
-    // 带一点自发光：傍晚逆光时拱门也不至于变成一团黑
-    new THREE.MeshStandardMaterial({ color: tubeColor, roughness: 0.55, metalness: 0, emissive: tubeColor, emissiveIntensity: 0.28 })
-  );
-  tube.scale.set(1, 0.92, 1);
-  tube.castShadow = true;
-  g.add(tube);
-  // 充气拱门两侧的配重底座
-  const footMat = new THREE.MeshStandardMaterial({ color: 0x1c1f23, roughness: 0.7 });
-  for (const side of [-1, 1]) {
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.66, 0.5, 14), footMat);
-    foot.position.set(side * R, 0.2, 0);
-    foot.castShadow = true;
-    g.add(foot);
-  }
-  const bannerTex = bannerTexture(title, sub);
-  const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.6, 1.4),
-    decodeMap(new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.8, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: bannerTex, emissiveIntensity: 0.3 }))
-  );
-  // 横幅立在拱门顶上，跟拍相机可以从拱门下穿过
-  banner.position.set(0, R * 0.92 + 0.46 + 0.66, 0);
-  banner.castShadow = true;
-  g.add(banner);
+  const arch = new THREE.Mesh(new THREE.PlaneGeometry(8.1, 5.52), decodeMap(new THREE.MeshBasicMaterial({ map: gate(title), alphaTest: 0.5, side: THREE.DoubleSide })));
+  arch.position.y = 2.49;
+  arch.castShadow = true;
+  g.add(arch);
   const line = new THREE.Mesh(
     new THREE.PlaneGeometry(6.4, 0.8),
-    decodeMap(new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+    decodeMap(new THREE.MeshBasicMaterial({ map: checkerTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
   );
-  line.rotation.x = -Math.PI / 2;
-  line.position.y = 0.02;
+  line.rotation.x = -Math.PI / 2 + Math.atan(grade(s));
+  line.position.y = 0.035;
   line.receiveShadow = true;
   g.add(line);
   g.position.set(cx(s), py(s), -s);

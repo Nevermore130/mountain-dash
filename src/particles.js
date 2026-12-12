@@ -19,9 +19,8 @@ const FRAG = /* glsl */ `
 uniform vec3 uColor;
 varying float vAlpha;
 void main() {
-  vec2 p = gl_PointCoord - 0.5;
-  float r = length(p) * 2.0;
-  float a = smoothstep(1.0, 0.15, r) * vAlpha;
+  vec2 p = abs(floor(gl_PointCoord * 5.0) - 2.0);
+  float a = (p.x+p.y < 3.5 ? 1.0 : 0.0) * vAlpha;
   if (a < 0.01) discard;
   gl_FragColor = vec4(uColor, a);
   #include <tonemapping_fragment>
@@ -72,7 +71,7 @@ export class Dust {
       this.vel[i * 3 + 1] = (0.4 + Math.random() * 0.9) * power;
       this.vel[i * 3 + 2] = (Math.random() - 0.5) * 1.2 * power + 1.5;
       this.maxLife[i] = this.life[i] = 0.45 + Math.random() * 0.5;
-      this.baseSize[i] = (0.25 + Math.random() * 0.35) * (0.7 + power * 0.3);
+      this.baseSize[i] = (0.06 + Math.random() * 0.12) * (0.7 + power * 0.3);
     }
   }
 
@@ -89,7 +88,7 @@ export class Dust {
       this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
       this.vel[i * 3 + 1] -= 1.2 * dt;
       this.size[i] = this.baseSize[i] * (0.6 + t * 1.8);
-      this.alpha[i] = 0.34 * (1 - t) * Math.min(1, t * 8);
+      this.alpha[i] = 0.68 * (1 - t) * Math.min(1, t * 8);
     }
     const a = this.points.geometry.attributes;
     a.position.needsUpdate = true;

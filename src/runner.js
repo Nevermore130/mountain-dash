@@ -86,7 +86,11 @@ function skinned(material, skeleton) {
 export function loadRunnerLibrary(names) {
   const one = (entry) => {
     const name = entry.split('=').pop();
-    return Promise.all([loadGLB(DIR + name + '.glb'), loadTexture(DIR + name + '_body.jpg'), loadTexture(DIR + name + '_extras.jpg')]).then(([gltf, body, extras]) => ({ gltf, body, extras }));
+    return Promise.all([loadGLB(DIR + name + '.glb'), loadTexture(DIR + name + '_body.jpg'), loadTexture(DIR + name + '_extras.jpg')]).then(([gltf, body, extras]) => ({
+      gltf,
+      body,
+      extras,
+    }));
   };
   return Promise.all([loadGLB(DIR + 'anims.glb'), ...names.map(one)]).then(([anims, ...models]) => {
     const extras = anims.scene.userData;
@@ -132,6 +136,24 @@ const YES_TIME = 2.2; // 冲线后先握拳庆祝这么久，再接循环的庆�
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+// 复用骨骼、服装和动画，压成三级明暗，背光时也能看清服装颜色。
+function jersey(map, side) {
+  const mat = new THREE.MeshLambertMaterial({ map, side });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      float key = dot(normal, directionalLights[0].direction);
+      vec3 value = mix(vec3(0.55, 0.52, 0.68), vec3(1.04), step(-0.1, key));
+      value += vec3(0.52, 0.38, 0.21) * step(0.52, key);
+      vec3 cloth = floor(diffuseColor.rgb * 14.0 + 0.5) / 14.0;
+      gl_FragColor = vec4(cloth * value + vec3(0.008, 0.009, 0.023), 0.0);
+    `
+    );
+  };
+  return decodeMap(mat);
+}
+
 export class Runner {
   constructor(lib, name, opts = {}) {
     const src = lib.models[name];
@@ -150,10 +172,7 @@ export class Runner {
       if (!o.isSkinnedMesh) return;
       installSkinning(o.skeleton.bones.length);
       const isBody = o.name === 'body';
-      o.material = skinned(
-        decodeMap(new THREE.MeshStandardMaterial({ map: isBody ? src.body : src.extras, roughness: isBody ? 0.78 : 0.7, metalness: 0, side: isBody ? THREE.FrontSide : THREE.DoubleSide })),
-        o.skeleton
-      );
+      o.material = skinned(jersey(isBody ? src.body : src.extras, isBody ? THREE.FrontSide : THREE.DoubleSide), o.skeleton);
       o.customDepthMaterial = skinned(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), o.skeleton);
       o.castShadow = true;
       o.receiveShadow = false;

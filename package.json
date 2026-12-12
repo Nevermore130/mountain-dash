@@ -2,7 +2,7 @@
   "name": "mountain-dash",
   "version": "0.1.0",
   "private": true,
-  "description": "山野疾驰 - 写实风越野跑酷微信小游戏",
+  "description": "山野疾驰 - 像素风越野跑酷微信小游戏",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

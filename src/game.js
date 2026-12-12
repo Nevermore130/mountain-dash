@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { ACTIVE_RIVALS, AID_STATIONS, CHALLENGE, ENERGY, LANE_W, PLAYER, PLAYER_MODEL, RACE_LENGTH, STAGES, clamp, lerp, stageBlend, stageIndexAt } from './config.js';
 import { cx, py, grade, heading } from './track.js';
+import { PixelWorld } from './pixelWorld.js';
 import { Terrain } from './terrain.js';
 import { Environment } from './sky.js';
 import { Runner, loadRunnerLibrary, setupSkinning } from './runner.js';
@@ -18,7 +19,7 @@ import { useEnergy, addBonusEnergy } from './energy.js';
 import { showRewardedAd, onAdVisible } from './ads.js';
 import { Recorder, Replay, decode, laneOf } from './challenge.js';
 
-const CAM_BACK = 5.8;
+const CAM_BACK = 6.15;
 const CAM_UP = 2.75;
 const CAM_FOV = 66;
 
@@ -82,15 +83,15 @@ export class Game {
     this.shake = 0;
     this.time = 0;
 
-    this.env = new Environment(this.scene, renderer);
+    this.env = new Environment(this.scene);
     this.terrain = new Terrain(this.scene);
     this.obstacles = new ObstacleField(this.scene);
     this.dust = new Dust(this.scene);
     this.speedLines = new SpeedLines(this.scene);
     this.props = getPropAssets();
 
-    this.scene.add(createArch(7, 'START', '起点', 0xf2590c));
-    this.scene.add(createArch(RACE_LENGTH, 'FINISH', '终点', 0xd22b2b));
+    this.scene.add(createArch(7, 'START'));
+    this.scene.add(createArch(RACE_LENGTH, 'FINISH'));
     for (const a of AID_STATIONS) this.scene.add(createAidStation(a));
     // 巅峰状态时罩在玩家身上的一团蓝光
     this.aura = createGlow(0x58c4ff, 3.4, 0.5);
@@ -159,6 +160,7 @@ export class Game {
     this.rec = new Recorder(); // 把自己的这一局录下来，好转发给好友
 
     this.hud = new Hud(screen);
+    this.world = new PixelWorld(this.hud);
     this.audio = new Audio();
     // 广告盖住游戏时和切到后台一样处理：比赛暂停、声音停掉；关掉广告后恢复
     onAdVisible((visible) => (visible ? this.onHide() : this.onShow()));
@@ -211,7 +213,8 @@ export class Game {
     this.baseFov = clamp(CAM_FOV + (0.5 - this.camera.aspect) * 30, 52, 74);
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
-    this.dust.setViewport(screen.height * this.renderer.getPixelRatio(), this.camera.fov);
+    this.world.resize(screen.width, screen.height);
+    this.dust.setViewport(this.world.target.height, this.camera.fov);
     if (this.hud.W !== screen.width || this.hud.H !== screen.height) {
       this.hud.resize(screen);
       this.refreshScreen();
@@ -779,6 +782,7 @@ export class Game {
 
     // 世界跟随
     this.terrain.update(p.s, 1);
+    this.terrain.feet.set(p.laneX, p.s);
     this.obstacles.update(p.s, this.time);
     this.updateCamera(dt);
     const flow = this.coach ? this.coach.k : 1;
@@ -787,7 +791,7 @@ export class Game {
     this.focus.set(cx(p.s + 8), py(p.s + 8), -(p.s + 8));
     this.env.update(this.paused ? 0 : dt, p.s, this.focus, this.camera);
     this.terrain.setFogDensity(this.scene.fog.density);
-    this.dust.setTint(this.env.fogColor, this.env.sunColor);
+    this.dust.setTint(this.scene.fog.color, this.env.sunColor);
 
     // HUD
     if (this.state !== 'title') {
@@ -1457,6 +1461,8 @@ export class Game {
       back += 1.6;
       up += 0.6;
     }
+    // 短屏的按钮占画面比例更高，稍微后移，给脚步和落点留出空间。
+    back += 0.72 * clamp((cam.aspect - 0.46) / 0.1, 0, 1);
     const sc = p.s - back;
     const sl = p.s + lookAhead;
     const ty = py(sc) + up + p.y * 0.22 - (p.slideT > 0 ? 0.25 : 0);
@@ -1500,9 +1506,9 @@ export class Game {
   render() {
     const r = this.renderer;
     r.autoClear = true;
+    r.setRenderTarget(this.world.target);
     r.render(this.scene, this.camera);
-    r.autoClear = false;
-    r.clearDepth();
+    r.setRenderTarget(null);
     r.render(this.hud.scene, this.hud.camera);
   }
 }

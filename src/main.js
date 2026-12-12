@@ -24,18 +24,17 @@ function boot() {
   if (!canvas.removeEventListener) canvas.removeEventListener = () => {};
   if (!canvas.style) canvas.style = {};
 
-  const attrs = { alpha: false, antialias: true, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
+  const attrs = { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
   // 固定走 WebGL1：小游戏各端支持最稳，预览与真机走同一条渲染路径
   const gl = canvas.getContext('webgl', attrs);
   if (!gl) throw new Error('WebGL 不可用');
   if (!gl.getContextAttributes) gl.getContextAttributes = () => attrs;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.BasicShadowMap;
   renderer.setClearColor(0x9fb4c8, 1);
 
   let level = 0;

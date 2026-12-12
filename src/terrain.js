@@ -1,8 +1,8 @@
-// 地形：沿山径分块生成的高度场网格 + 写实地表着色
+// 地形：沿山径分块生成的高度场，像素纹理沿跑线弯曲，分块之间共用里程坐标
 import * as THREE from 'three';
-import { TRAIL_HALF, stageBlend } from './config.js';
+import { LANE_W, TRAIL_HALF, stageBlend } from './config.js';
 import { cx, terrainH, terrainNormal } from './track.js';
-import { getNoiseTexture, getNormalTexture } from './noise.js';
+import { mulberry32, tileFbm } from './noise.js';
 import { ChunkProps } from './props.js';
 
 export const CHUNK_LEN = 40;
@@ -16,100 +16,111 @@ for (let i = HALF.length - 1; i > 0; i--) COLS_D.push(-HALF[i]);
 for (let i = 0; i < HALF.length; i++) COLS_D.push(HALF[i]);
 const COLS = COLS_D.length;
 
-function createTerrainMaterial() {
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.95,
-    metalness: 0,
-    normalMap: getNormalTexture(),
-    normalScale: new THREE.Vector2(0.85, 0.85),
-  });
-  const noise = getNoiseTexture();
+// 一张可循环的图存四种信息，分别为黄土纹理、草甸色块、石片和路肩起伏。
+function groundTile() {
+  const n = 128;
+  const pixels = new Uint8Array(n * n * 4);
+  const rnd = mulberry32(205);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4;
+      const u = x / n,
+        v = y / n;
+      const earth = tileFbm(u, v, 7, 3, 52);
+      pixels[i] = earth > 0.68 ? 170 : earth < 0.32 ? 98 : 138;
+      pixels[i + 1] = Math.floor(tileFbm(u, v, 6, 4, 81) * 6) * 50;
+      pixels[i + 2] = Math.floor(tileFbm(u, v, 18, 3, 31) * 5) * 60;
+      pixels[i + 3] = 255 * tileFbm(u, v, 4, 4, 89);
+    }
+  }
+  // 疏密不一的石子，每颗有一个亮面、一条背光边。
+  for (let j = 0; j < 320; j++) {
+    const x = Math.floor(rnd() * n),
+      y = Math.floor(rnd() * n);
+    const size = 1 + Math.floor(rnd() ** 2 * 4);
+    for (let k = 0; k < size; k++) {
+      const i = (((x + k) % n) + y * n) * 4;
+      pixels[i] = size === 1 ? 78 : 49;
+      if (size > 1 && k < size - 1) pixels[(i + n * 4) % pixels.length] = 218;
+    }
+  }
+  const map = new THREE.DataTexture(pixels, n, n);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.NearestFilter;
+  map.minFilter = THREE.NearestMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+
+function createTerrainMaterial(feet) {
+  const mat = new THREE.MeshLambertMaterial();
+  const map = groundTile();
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNoise = { value: noise };
+    shader.uniforms.ground = { value: map };
+    shader.uniforms.feet = { value: feet };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-        attribute float aTrail;
         attribute vec2 aBiome;
-        varying float vTrail;
+        varying vec2 vPath;
         varying vec2 vBiome;
-        varying vec3 vWPos;
-        varying vec3 vWNrm;`
+        varying float vSlope;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vTrail = aTrail;
+        vPath = uv;
         vBiome = aBiome;
-        vWPos = position;
-        vWNrm = normal;`
+        vSlope = 1.0 - normal.y;`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
-        '#include <common>',
-        `#include <common>
-        uniform sampler2D uNoise;
-        varying float vTrail;
+        '#include <shadowmap_pars_fragment>',
+        `#include <shadowmap_pars_fragment>
+        #include <shadowmask_pars_fragment>
+        uniform sampler2D ground;
+        uniform vec2 feet;
+        varying vec2 vPath;
         varying vec2 vBiome;
-        varying vec3 vWPos;
-        varying vec3 vWNrm;`
+        varying float vSlope;`
       )
       .replace(
-        '#include <color_fragment>',
+        '#include <opaque_fragment>',
         `
-        {
-          vec2 wp = vWPos.xz;
-          vec4 nL = texture2D(uNoise, wp * 0.0037);
-          vec4 nM = texture2D(uNoise, wp * 0.031);
-          vec4 nS = texture2D(uNoise, wp * 0.21);
-          vec4 nT = texture2D(uNoise, wp * 1.3);
-          float ad = abs(vTrail);
+        vec4 tex = texture2D(ground, vPath / 12.8);
+        float x = abs(vPath.x);
+        float edge = x + (tex.a - 0.5) * 0.83 + (tex.g - 0.5) * 0.23;
+        float lane = min(x, abs(x - ${LANE_W.toFixed(2)}));
+        float wear = step(lane + (tex.b - 0.5) * 0.23, 0.57);
 
-          // 山径边缘用噪声打散，避免一条笔直的分界线
-          float edge = ad + (nM.g - 0.5) * 1.5 + (nS.b - 0.5) * 0.8;
-          float trail = 1.0 - smoothstep(2.75, 3.5, edge);
+        // 三条浅色踩踏带，路边露出深褐土层。碎石段偏红，雪线以上变冷。
+        vec3 dirt = mix(vec3(0.83,0.51,0.29),vec3(1.0,0.81,0.49),tex.r);
+        dirt += vec3(0.035,0.047,0.04) * wear;
+        dirt -= vec3(0.075,0.11,0.07) * step(2.36, edge);
+        dirt -= vec3(0.11,0.13,0.06) * step(2.78, edge);
+        dirt = mix(dirt, vec3(0.89,0.57,0.39) + (tex.r - 0.5) * 0.38, vBiome.x * 0.64);
+        dirt = mix(dirt, vec3(0.61,0.69,0.81) + (tex.r - 0.5) * 0.31, vBiome.y * 0.83);
 
-          // 夯实的黄土路面 + 碎石
-          vec3 dirt = mix(vec3(0.5, 0.4, 0.29), vec3(0.7, 0.6, 0.45), nM.r);
-          dirt = mix(dirt, vec3(0.8, 0.72, 0.58), smoothstep(0.45, 0.75, nS.g) * 0.45);
-          float worn = 1.0 - smoothstep(0.2, 2.3, ad + (nS.r - 0.5) * 0.8);
-          dirt = mix(dirt, dirt * 1.1 + 0.015, worn * 0.6);
-          // 路面两侧被雨水冲出的深色湿土
-          dirt = mix(dirt, dirt * vec3(0.72, 0.68, 0.62), smoothstep(0.55, 0.8, nM.a) * (1.0 - worn) * 0.7);
-          float pebble = smoothstep(0.66, 0.74, nT.b) * smoothstep(0.45, 0.62, nS.a);
-          dirt = mix(dirt, vec3(0.6, 0.59, 0.56) * (0.75 + 0.5 * nT.a), pebble * 0.6);
-          dirt *= 0.9 + 0.2 * nT.g;
+        vec3 grass = mix(vec3(0.18,0.48,0.25),vec3(0.81,0.89,0.29),tex.g);
+        grass += (tex.b - 0.5) * 0.08;
+        vec3 rock = mix(vec3(0.24,0.24,0.36),vec3(0.83,0.69,0.57),tex.b);
+        float cliff = step(0.14, vSlope + (tex.g - 0.5) * 0.12);
+        vec3 land = mix(grass, rock, max(cliff, step(tex.a + 0.15, vBiome.x)));
+        vec3 snow = mix(vec3(0.62,0.78,0.95),vec3(1.0),tex.g);
+        land = mix(land, snow, step(tex.a + 0.09 + cliff * 0.42, vBiome.y));
+        vec3 col = mix(dirt, land, step(${TRAIL_HALF.toFixed(2)}, edge + (tex.b-0.5)*0.24));
 
-          // 草地：深浅绿 + 成片的枯黄
-          vec3 grass = mix(vec3(0.2, 0.33, 0.1), vec3(0.38, 0.5, 0.17), nM.b);
-          grass = mix(grass, vec3(0.57, 0.54, 0.26), smoothstep(0.5, 0.8, nL.r) * 0.6);
-          grass *= 0.8 + 0.4 * nT.r;
-
-          // 碎石坡
-          vec3 scree = mix(vec3(0.37, 0.35, 0.33), vec3(0.6, 0.57, 0.52), nS.r) * (0.66 + 0.68 * nT.b);
-          float screeK = smoothstep(0.35, 0.65, vBiome.x * 0.9 + (nM.r - 0.5) * 0.7 + (nS.g - 0.5) * 0.3);
-          vec3 ground = mix(grass, scree, screeK);
-
-          // 陡坡露出岩层
-          float slope = 1.0 - normalize(vWNrm).y;
-          float rockK = smoothstep(0.15, 0.32, slope + (nS.r - 0.5) * 0.12);
-          vec3 rock = mix(vec3(0.3, 0.28, 0.27), vec3(0.56, 0.53, 0.48), nS.g) * (0.68 + 0.64 * nT.b);
-          rock *= 0.86 + 0.28 * sin(vWPos.y * 2.3 + nM.r * 7.0);
-          vec3 col = mix(ground, rock, rockK);
-
-          // 残雪
-          float snowK = vBiome.y * smoothstep(0.44, 0.6, nM.g * 0.8 + nL.b * 0.35 + (nS.b - 0.5) * 0.3 - slope * 0.6);
-          col = mix(col, vec3(0.93, 0.95, 0.98), snowK);
-
-          col = mix(col, dirt, trail);
-          diffuseColor.rgb = pow(col, vec3(2.2));
-        }
-        `
+        float lit = getShadowMask();
+        // 即使低档关闭实时阴影也有足底投影，起跳时仍能判断落点。
+        float contact = length((vPath - feet) * vec2(2.15, 1.7));
+        col *= mix(vec3(0.72,0.69,0.8), vec3(1.0), lit);
+        col *= mix(vec3(0.63,0.57,0.65), vec3(1.0), step(1.0, contact));
+        gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), 1.0);
+      `
       );
   };
-  mat.customProgramCacheKey = () => 'terrain-v1';
   return mat;
 }
 
@@ -120,7 +131,6 @@ class Chunk {
     this.pos = new Float32Array(count * 3);
     this.nrm = new Float32Array(count * 3);
     this.uv = new Float32Array(count * 2);
-    this.trail = new Float32Array(count);
     this.biome = new Float32Array(count * 2);
     const dyn = (arr, n) => {
       const a = new THREE.BufferAttribute(arr, n);
@@ -130,7 +140,6 @@ class Chunk {
     this.geo.setAttribute('position', dyn(this.pos, 3));
     this.geo.setAttribute('normal', dyn(this.nrm, 3));
     this.geo.setAttribute('uv', dyn(this.uv, 2));
-    this.geo.setAttribute('aTrail', dyn(this.trail, 1));
     this.geo.setAttribute('aBiome', dyn(this.biome, 2));
     const idx = new Uint16Array((ROWS - 1) * (COLS - 1) * 6);
     let k = 0;
@@ -178,9 +187,8 @@ class Chunk {
         this.nrm[i * 3] = n[0];
         this.nrm[i * 3 + 1] = n[1];
         this.nrm[i * 3 + 2] = n[2];
-        this.uv[i * 2] = x * 0.31;
-        this.uv[i * 2 + 1] = s * 0.31;
-        this.trail[i] = d;
+        this.uv[i * 2] = d;
+        this.uv[i * 2 + 1] = s;
         this.biome[i * 2] = rocky;
         this.biome[i * 2 + 1] = snow;
       }
@@ -194,7 +202,8 @@ class Chunk {
 export class Terrain {
   constructor(scene) {
     this.scene = scene;
-    this.material = createTerrainMaterial();
+    this.feet = new THREE.Vector2();
+    this.material = createTerrainMaterial(this.feet);
     this.chunks = [];
     this.byIndex = new Map();
     this.behind = 1; // 身后保留的分块数
@@ -238,7 +247,11 @@ export class Terrain {
       budget--;
     }
     for (const ch of this.chunks) {
-      if (ch.index === null) continue;
+      ch.mesh.visible = ch.index !== null;
+      if (ch.index === null) {
+        ch.props.setVisible(false);
+        continue;
+      }
       ch.props.setNear(ch.index - cur <= this.grassRange);
       ch.props.setLod(ch.index - cur <= this.hiRange ? 0 : 1);
     }

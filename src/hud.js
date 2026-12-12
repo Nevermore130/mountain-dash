@@ -2,6 +2,7 @@
 // 所有布局都在"设计坐标"里完成：宽度固定 390，纵向按屏幕比例延伸
 import * as THREE from 'three';
 import { createCanvas, getSharedCanvas } from './platform.js';
+import { panel, buttonFace, logo, pixelText } from './arcade.js';
 import { STAGES, RACE_LENGTH, ACTIVE_RIVALS, PLAYER, ENERGY } from './config.js';
 import { formatTime, formatPace } from './format.js';
 import { showFriendBoard, hideFriendBoard, weekBest } from './social.js';
@@ -24,8 +25,8 @@ const FONT = '"PingFang SC", "Helvetica Neue", Helvetica, Arial, sans-serif';
 
 export { formatTime, formatPace };
 
-function font(size, { bold = true, italic = false } = {}) {
-  return `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${FONT}`;
+function font(size, { bold = true } = {}) {
+  return `${bold ? 'bold ' : ''}${size}px ${FONT}`;
 }
 
 function text(c, str, x, y, size, opt = {}) {
@@ -33,27 +34,18 @@ function text(c, str, x, y, size, opt = {}) {
   c.textAlign = opt.align || 'left';
   c.textBaseline = opt.baseline || 'middle';
   if (opt.shadow !== false) {
-    c.fillStyle = opt.shadowColor || 'rgba(0,0,0,0.55)';
+    if (size >= 29) {
+      c.strokeStyle = '#192040';
+      c.lineWidth = Math.max(3, size * 0.115);
+      c.lineJoin = 'round';
+      c.strokeText(str, x, y);
+    }
+    c.fillStyle = opt.shadowColor || 'rgba(0,0,0,0.65)';
     const o = Math.max(1, size * 0.045);
     c.fillText(str, x + o * 0.6, y + o);
   }
   c.fillStyle = opt.color || '#ffffff';
   c.fillText(str, x, y);
-}
-
-function rrect(c, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
-  c.beginPath();
-  c.moveTo(x + rr, y);
-  c.lineTo(x + w - rr, y);
-  c.arcTo(x + w, y, x + w, y + rr, rr);
-  c.lineTo(x + w, y + h - rr);
-  c.arcTo(x + w, y + h, x + w - rr, y + h, rr);
-  c.lineTo(x + rr, y + h);
-  c.arcTo(x, y + h, x, y + h - rr, rr);
-  c.lineTo(x, y + rr);
-  c.arcTo(x, y, x + rr, y, rr);
-  c.closePath();
 }
 
 function bolt(c, x, y, s, color) {
@@ -282,7 +274,7 @@ export class Hud {
     this.pendingChallenge = false; // 首页上要不要显示"好友的挑战还在等你"的入口（由 game.js 设置）
     this.coach = null; // 新手引导正在显示的那一步
 
-    this.vignetteUniforms = { uColor: { value: new THREE.Color(0.8, 0.05, 0.02) }, uStrength: { value: 0 }, uBase: { value: 0.3 } };
+    this.vignetteUniforms = { uColor: { value: new THREE.Color(0.8, 0.05, 0.02) }, uStrength: { value: 0 }, uBase: { value: 0.1 } };
     this.vignette = new THREE.Mesh(
       this.quad,
       new THREE.ShaderMaterial({
@@ -324,13 +316,13 @@ export class Hud {
     this.vignette.position.set(this.W / 2, this.H / 2, 0);
 
     if (this.layers) for (const k in this.layers) this.layers[k].dispose();
-    this.topH = this.T + this.rowH + 134;
-    const bottomH = 176;
+    this.topH = this.T + this.rowH + 122;
+    const bottomH = this.Hd < 750 ? 148 : 167;
     this.layers = {
       top: new Layer(this, 0, 0, DW, this.topH),
-      mid: new Layer(this, 0, this.topH, DW, 236),
-      toast: new Layer(this, 0, this.topH + 64, DW, 170),
-      coach: new Layer(this, 0, this.topH + 40, DW, 230),
+      mid: new Layer(this, 310, this.topH, 80, 98),
+      toast: new Layer(this, 0, Math.min(this.topH + 64, this.Hd * 0.36 - 85), DW, 170),
+      coach: new Layer(this, 0, Math.min(this.topH + 25, this.Hd * 0.47 - 221), DW, 230),
       bottom: new Layer(this, 0, this.Hd - bottomH, DW, bottomH),
       screen: new Layer(this, 0, 0, DW, this.Hd),
     };
@@ -402,25 +394,24 @@ export class Hud {
     c.fillStyle = g;
     c.fillRect(0, 0, DW, L.h);
 
-    // 顶部一排：暂停 / 声音 / 标题
+    // 顶部一排：暂停 / 声音 / 当前赛段
     const r = this.rowH / 2;
     const cy = T + r;
-    const circle = (x) => {
-      c.fillStyle = 'rgba(20,23,26,0.72)';
-      c.beginPath();
-      c.arc(x, cy, r, 0, Math.PI * 2);
+    const control = (x) => {
+      c.fillStyle = '#212d50';
+      panel(c, x - r, cy - r, r * 2, r * 2, 6);
       c.fill();
       c.strokeStyle = 'rgba(255,255,255,0.28)';
       c.lineWidth = 1;
       c.stroke();
     };
     const bx1 = 14 + r;
-    circle(bx1);
+    control(bx1);
     c.fillStyle = '#fff';
     c.fillRect(bx1 - 5, cy - 6, 3.4, 12);
     c.fillRect(bx1 + 1.6, cy - 6, 3.4, 12);
     const bx2 = bx1 + r * 2 + 10;
-    circle(bx2);
+    control(bx2);
     c.fillStyle = '#fff';
     c.beginPath();
     c.moveTo(bx2 - 7, cy - 3);
@@ -445,80 +436,70 @@ export class Hud {
       c.lineTo(bx2 + 4, cy + 3);
       c.stroke();
     }
-    this.hudButtons = [
-      { id: 'pause', x: bx1 - r, y: T, w: r * 2, h: r * 2 },
-      { id: 'sound', x: bx2 - r, y: T, w: r * 2, h: r * 2 },
-      this._gelButton,
-    ].filter(Boolean);
+    this.hudButtons = [{ id: 'pause', x: bx1 - r, y: T, w: r * 2, h: r * 2 }, { id: 'sound', x: bx2 - r, y: T, w: r * 2, h: r * 2 }, this._gelButton].filter(Boolean);
     const tx = bx2 + r + 12;
-    text(c, '山野疾驰', tx, cy - 6, 14, { italic: true });
-    text(c, 'MOUNTAIN DASH', tx, cy + 9, 7.5, { color: 'rgba(255,255,255,0.7)', shadow: false });
+    c.fillStyle = '#202949';
+    panel(c, tx, T + 3, 126, this.rowH - 6, 5);
+    c.fill();
+    c.fillStyle = ORANGE;
+    panel(c, tx, T + 3, 34, this.rowH - 6, 5);
+    c.fill();
+    pixelText(c, '0' + (d.stage + 1), tx + 17, cy, 2);
+    text(c, STAGES[d.stage].name, tx + 80, cy, 14, { align: 'center' });
 
     // 计时
     const y0 = T + this.rowH;
-    c.fillStyle = 'rgba(20,23,26,0.6)';
-    rrect(c, DW / 2 - 22, y0 + 6, 44, 16, 3);
-    c.fill();
-    text(c, '时间', DW / 2, y0 + 14.5, 10, { align: 'center', bold: false, color: 'rgba(255,255,255,0.85)', shadow: false });
-    text(c, formatTime(d.time), DW / 2 - 3, y0 + 52, 52, { align: 'center', italic: true });
+    pixelText(c, formatTime(d.time), DW / 2, y0 + 34, 5);
 
     // 名次（有电脑对手时才有）；下面的小标签：和前后对手的差距，或者本周要超过的成绩
-    const ry = y0 + 94;
+    const ry = y0 + 74;
     const ranked = d.total > 1;
     if (ranked) {
-      c.font = font(26, { italic: true });
+      c.font = font(26);
       const w1 = c.measureText(String(d.rank)).width;
       c.font = font(13);
       const w2 = c.measureText(`/${d.total}`).width;
       const rx = DW / 2 - (w1 + w2 + 2) / 2;
-      text(c, String(d.rank), rx, ry, 26, { italic: true, color: ORANGE });
+      text(c, String(d.rank), rx, ry, 26, { color: ORANGE });
       text(c, `/${d.total}`, rx + w1 + 3, ry + 4, 13, { color: '#fff' });
     }
-    const gy = ranked ? ry + 15 : ry - 10;
-    c.fillStyle = 'rgba(20,23,26,0.6)';
+    const gy = ranked ? ry + 15 : ry - 11;
+    c.fillStyle = 'rgba(24,33,64,0.8)';
     c.font = font(10, { bold: false });
     const gw = c.measureText(d.gapText).width + 14;
-    rrect(c, DW / 2 - gw / 2, gy, gw, 17, 3);
+    panel(c, DW / 2 - gw / 2, gy, gw, 17, 3);
     c.fill();
     text(c, d.gapText, DW / 2, gy + 8.5, 10, { align: 'center', bold: false, shadow: false });
 
     // 配速
-    text(c, '游戏配速', 16, y0 + 84, 10.5, { bold: false, color: 'rgba(255,255,255,0.86)' });
+    text(c, '游戏配速', 16, y0 + 71, 10.5, { bold: false, color: 'rgba(255,255,255,0.86)' });
     const pace = formatPace(d.speed);
-    text(c, pace, 14, y0 + 109, 27, { italic: true });
-    c.font = font(27, { italic: true });
+    text(c, pace, 14, y0 + 95, 27);
+    c.font = font(27);
     const pw = c.measureText(pace).width;
-    text(c, '/km', 14 + pw + 6, y0 + 114, 10.5, { bold: false, color: 'rgba(255,255,255,0.86)' });
+    text(c, '/km', 14 + pw + 6, y0 + 100, 10.5, { bold: false, color: 'rgba(255,255,255,0.86)' });
 
     // 体力
     const low = d.stamina < 30;
-    text(c, `${Math.round(d.stamina)}%`, 376, y0 + 84, 16, { align: 'right', color: low ? '#ff4b3a' : '#fff' });
+    text(c, `${Math.round(d.stamina)}%`, 376, y0 + 71, 16, { align: 'right', color: low ? '#ff4b3a' : '#fff' });
     c.font = font(16);
     const sw = c.measureText(`${Math.round(d.stamina)}%`).width;
-    text(c, '体力', 376 - sw - 8, y0 + 85, 10.5, { align: 'right', bold: false, color: 'rgba(255,255,255,0.86)' });
+    text(c, '体力', 376 - sw - 8, y0 + 72, 10.5, { align: 'right', bold: false, color: 'rgba(255,255,255,0.86)' });
     const segs = 8;
-    const bw = 13;
-    const gap = 2.4;
+    const bw = 12;
+    const gap = 2;
     const bx = 376 - segs * (bw + gap) + gap;
-    const by = y0 + 99;
+    const by = y0 + 86;
     for (let i = 0; i < segs; i++) {
       const fill = Math.max(0, Math.min(1, (d.stamina / 100) * segs - i));
       const x = bx + i * (bw + gap);
-      const para = (w) => {
-        c.beginPath();
-        c.moveTo(x + 4, by);
-        c.lineTo(x + 4 + w, by);
-        c.lineTo(x + w, by + 12);
-        c.lineTo(x, by + 12);
-        c.closePath();
-      };
-      c.fillStyle = 'rgba(15,17,19,0.72)';
-      para(bw);
-      c.fill();
+      c.fillStyle = '#192140';
+      c.fillRect(x - 1, by - 2, bw + 2, 16);
       if (fill > 0.02) {
         c.fillStyle = d.peak > 0 ? WATER : low ? '#ff4b3a' : d.boost > 0 ? '#ffc247' : ORANGE;
-        para(bw * fill);
-        c.fill();
+        c.fillRect(x, by, bw * fill, 12);
+        c.fillStyle = 'rgba(255,255,255,0.5)';
+        c.fillRect(x, by, bw * fill, 3);
       }
     }
     L.end();
@@ -527,55 +508,18 @@ export class Hud {
   _drawMid(d) {
     const L = this.layers.mid;
     const c = L.begin();
-    const y0 = this.topH;
-    // 赛段列表
-    const x = 26;
-    for (let i = 0; i < STAGES.length; i++) {
-      const cy = y0 + 22 + i * 33;
-      if (i < STAGES.length - 1) {
-        c.strokeStyle = i < d.stage ? 'rgba(255,106,19,0.8)' : 'rgba(255,255,255,0.3)';
-        c.lineWidth = 1.5;
-        c.beginPath();
-        c.moveTo(x, cy + 10);
-        c.lineTo(x, cy + 23);
-        c.stroke();
-      }
-      const label = `0${i + 1}`;
-      if (i === d.stage) {
-        c.fillStyle = ORANGE;
-        rrect(c, x - 12, cy - 11, 24, 22, 4);
-        c.fill();
-        text(c, label, x, cy + 0.5, 11, { align: 'center', shadow: false });
-        c.font = font(12);
-        const w = c.measureText(STAGES[i].name).width + 18;
-        c.fillStyle = ORANGE;
-        c.beginPath();
-        c.moveTo(x + 17, cy - 11);
-        c.lineTo(x + 17 + w + 5, cy - 11);
-        c.lineTo(x + 17 + w, cy + 11);
-        c.lineTo(x + 17, cy + 11);
-        c.closePath();
-        c.fill();
-        text(c, STAGES[i].name, x + 25, cy + 0.5, 12, { shadow: false });
-      } else {
-        c.fillStyle = i < d.stage ? 'rgba(255,106,19,0.85)' : 'rgba(16,18,20,0.72)';
-        c.beginPath();
-        c.arc(x, cy, 10, 0, Math.PI * 2);
-        c.fill();
-        c.strokeStyle = 'rgba(255,255,255,0.35)';
-        c.lineWidth = 1;
-        c.stroke();
-        text(c, label, x, cy + 0.5, 9.5, { align: 'center', bold: false, shadow: false, color: i < d.stage ? '#fff' : 'rgba(255,255,255,0.8)' });
-      }
-    }
+    const y0 = this.topH - 10;
     // 连续闪避
     if (d.combo >= 2) {
-      text(c, '连续闪避', 376, y0 + 24, 11.5, { align: 'right', bold: false });
-      text(c, String(d.combo), 374, y0 + 54, 40, { align: 'right', italic: true });
+      c.fillStyle = 'rgba(24,33,64,0.7)';
+      panel(c, 315, y0 + 11, 66, 92, 5);
+      c.fill();
+      text(c, '连续闪避', 372, y0 + 24, 11.5, { align: 'right', bold: false });
+      pixelText(c, String(d.combo), 348, y0 + 54, 4, '#ffec84');
       c.fillStyle = ORANGE;
-      c.fillRect(326, y0 + 77, 50, 2.5);
+      c.fillRect(323, y0 + 77, 50, 2);
       const bonus = Math.round(Math.min(PLAYER.comboSpeedMax, d.combo * PLAYER.comboSpeedStep) * 100);
-      if (bonus > 0) text(c, `速度 +${bonus}%`, 376, y0 + 92, 11, { align: 'right', color: '#ffc59c' });
+      if (bonus > 0) text(c, `速度 +${bonus}%`, 372, y0 + 92, 11, { align: 'right', color: '#ffc59c' });
     }
     L.end();
   }
@@ -598,20 +542,20 @@ export class Hud {
     const by = y0 + 34;
     const has = d.gels > 0;
     const pulse = has && d.stamina < 30 && Math.floor(d.time * 3) % 2 === 0;
-    c.fillStyle = pulse ? 'rgba(255,106,19,0.92)' : 'rgba(16,18,20,0.82)';
-    rrect(c, bx, by, bw, bh, 12);
+    c.fillStyle = pulse ? 'rgba(255,106,19,0.92)' : 'rgba(25,32,64,0.94)';
+    panel(c, bx, by, bw, bh, 12);
     c.fill();
-    c.strokeStyle = has ? ORANGE : 'rgba(255,255,255,0.22)';
+    c.strokeStyle = has ? ORANGE : 'rgba(201,222,255,0.55)';
     c.lineWidth = has ? 2 : 1;
     c.stroke();
     bolt(c, bx + 30, by + bh / 2, 26, has ? (pulse ? '#fff' : ORANGE) : 'rgba(255,255,255,0.35)');
-    text(c, `能量胶 ${d.gels}/${PLAYER.maxGels}`, bx + 52, by + 20, 15, { color: has ? '#fff' : 'rgba(255,255,255,0.55)', shadow: false });
+    text(c, `能量胶 ${d.gels}/${PLAYER.maxGels}`, bx + 52, by + 20, 15, { color: has ? '#fff' : 'rgba(255,255,255,0.8)', shadow: false });
     const sub = d.boost > 0 ? '加速中…' : d.burst > 0 ? '连续闪避 · 加速中…' : has ? `点击使用 · 体力 +${PLAYER.gelStamina}%` : '沿途选线拾取';
-    text(c, sub, bx + 52, by + 38, 10, { bold: false, color: has ? (pulse ? '#fff' : '#ffc59c') : d.burst > 0 ? '#ffc59c' : 'rgba(255,255,255,0.5)', shadow: false });
+    text(c, sub, bx + 52, by + 38, 10, { bold: false, color: has ? (pulse ? '#fff' : '#ffc59c') : d.burst > 0 ? '#ffc59c' : 'rgba(255,255,255,0.72)', shadow: false });
     if (d.boost > 0 || d.burst > 0) {
       const k = d.boost > 0 ? d.boost / PLAYER.gelBoostTime : d.burst / PLAYER.burstTime;
       c.fillStyle = '#ffc247';
-      rrect(c, bx + 10, by + bh - 6, (bw - 20) * Math.min(1, k), 3, 1.5);
+      panel(c, bx + 10, by + bh - 6, (bw - 20) * Math.min(1, k), 3, 1.5);
       c.fill();
     }
     this._gelButton = { id: 'gel', x: bx, y: by, w: bw, h: bh };
@@ -620,17 +564,17 @@ export class Hud {
     const sw = 81;
     const peak = d.peak > 0;
     const lx = 16;
-    c.fillStyle = peak ? 'rgba(40,140,220,0.9)' : 'rgba(16,18,20,0.82)';
-    rrect(c, lx, by, sw, bh, 12);
+    c.fillStyle = peak ? 'rgba(40,140,220,0.9)' : 'rgba(25,32,64,0.94)';
+    panel(c, lx, by, sw, bh, 12);
     c.fill();
-    c.strokeStyle = peak || d.hydration > 0 ? WATER : 'rgba(255,255,255,0.22)';
+    c.strokeStyle = peak || d.hydration > 0 ? WATER : 'rgba(201,222,255,0.55)';
     c.lineWidth = peak ? 2 : 1;
     c.stroke();
     if (peak) {
-      text(c, '巅峰状态', lx + sw / 2, by + 19, 14, { align: 'center', italic: true, shadow: false });
+      text(c, '巅峰状态', lx + sw / 2, by + 19, 14, { align: 'center', shadow: false });
       text(c, '无敌冲刺', lx + sw / 2, by + 36, 9.5, { align: 'center', bold: false, color: 'rgba(255,255,255,0.9)', shadow: false });
       c.fillStyle = '#fff';
-      rrect(c, lx + 9, by + bh - 6, (sw - 18) * Math.min(1, d.peak / PLAYER.peakTime), 3, 1.5);
+      panel(c, lx + 9, by + bh - 6, (sw - 18) * Math.min(1, d.peak / PLAYER.peakTime), 3, 1.5);
       c.fill();
     } else {
       for (let i = 0; i < PLAYER.hydrationMax; i++) {
@@ -647,36 +591,43 @@ export class Hud {
           c.stroke();
         }
       }
-      text(c, `补水 ${d.hydration}/${PLAYER.hydrationMax}`, lx + sw / 2, by + 42, 10, { align: 'center', bold: false, color: d.hydration > 0 ? '#bfe6ff' : 'rgba(255,255,255,0.5)', shadow: false });
+      text(c, `补水 ${d.hydration}/${PLAYER.hydrationMax}`, lx + sw / 2, by + 42, 10, {
+        align: 'center',
+        bold: false,
+        color: d.hydration > 0 ? '#bfe6ff' : 'rgba(255,255,255,0.72)',
+        shadow: false,
+      });
     }
 
     // 右边：登山杖（能挡一次碰撞）
     const rx = DW - 16 - sw;
     const shield = d.shield > 0;
-    c.fillStyle = 'rgba(16,18,20,0.82)';
-    rrect(c, rx, by, sw, bh, 12);
+    c.fillStyle = 'rgba(25,32,64,0.94)';
+    panel(c, rx, by, sw, bh, 12);
     c.fill();
-    c.strokeStyle = shield ? POLE : 'rgba(255,255,255,0.22)';
+    c.strokeStyle = shield ? POLE : 'rgba(201,222,255,0.55)';
     c.lineWidth = shield ? 2 : 1;
     c.stroke();
     crossedPoles(c, rx + sw / 2, by + 20, 24, shield ? POLE : 'rgba(255,255,255,0.3)');
-    text(c, shield ? '可挡一次碰撞' : '登山杖', rx + sw / 2, by + 42, 10, { align: 'center', bold: false, color: shield ? '#d3ffc8' : 'rgba(255,255,255,0.5)', shadow: false });
+    text(c, shield ? '可挡一次碰撞' : '登山杖', rx + sw / 2, by + 42, 10, { align: 'center', bold: false, color: shield ? '#d3ffc8' : 'rgba(255,255,255,0.72)', shadow: false });
 
     // 进度条
     const py = y0 + 124;
     const dist = Math.min(RACE_LENGTH, Math.floor(d.distance));
-    text(c, String(dist), 16, py, 22, { italic: true });
-    c.font = font(22, { italic: true });
+    text(c, String(dist), 16, py, 22);
+    c.font = font(22);
     const dw = c.measureText(String(dist)).width;
     text(c, `/ ${RACE_LENGTH} m`, 16 + dw + 7, py + 3, 11, { bold: false, color: 'rgba(255,255,255,0.8)' });
     const x0 = 16 + dw + 7 + 62;
     const x1 = 350;
-    c.fillStyle = 'rgba(255,255,255,0.22)';
-    rrect(c, x0, py - 2, x1 - x0, 4, 2);
+    c.fillStyle = '#252d4a';
+    c.fillRect(x0 - 2, py - 4, x1 - x0 + 4, 8);
+    c.fillStyle = '#677394';
+    panel(c, x0, py - 2, x1 - x0, 4, 2);
     c.fill();
     const frac = Math.max(0, Math.min(1, d.distance / RACE_LENGTH));
     c.fillStyle = ORANGE;
-    rrect(c, x0, py - 2, Math.max(4, (x1 - x0) * frac), 4, 2);
+    panel(c, x0, py - 2, Math.max(4, (x1 - x0) * frac), 4, 2);
     c.fill();
     // 赛段分隔
     c.fillStyle = 'rgba(255,255,255,0.5)';
@@ -692,27 +643,20 @@ export class Hud {
       c.lineWidth = 1;
       c.stroke();
     });
-    c.fillStyle = ORANGE;
-    c.beginPath();
-    c.arc(x0 + (x1 - x0) * frac, py, 6, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = '#fff';
-    c.lineWidth = 2;
-    c.stroke();
-    // 终点旗
-    c.strokeStyle = '#fff';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.moveTo(362, py + 8);
-    c.lineTo(362, py - 9);
-    c.stroke();
+    const marker = Math.round(x0 + (x1 - x0) * frac);
     c.fillStyle = '#fff';
-    c.beginPath();
-    c.moveTo(362, py - 9);
-    c.lineTo(374, py - 5);
-    c.lineTo(362, py - 1);
-    c.closePath();
-    c.fill();
+    c.fillRect(marker - 6, py - 6, 12, 12);
+    c.fillStyle = ORANGE;
+    c.fillRect(marker - 4, py - 4, 8, 8);
+    // 棋盘旗
+    c.fillStyle = '#fff';
+    c.fillRect(362, py - 9, 2, 18);
+    for (let j = 0; j < 3; j++) {
+      for (let i = 0; i < 4; i++) {
+        c.fillStyle = (i + j) % 2 ? '#fff' : '#202949';
+        c.fillRect(364 + 3 * i, py - 9 + 3 * j, 3, 3);
+      }
+    }
     L.end();
   }
 
@@ -728,11 +672,11 @@ export class Hud {
       c.font = font(13);
       const w = c.measureText(opt.tag).width + 20;
       c.fillStyle = ORANGE;
-      rrect(c, DW / 2 - w / 2, cy - size * 0.5 - 30, w, 22, 4);
+      panel(c, DW / 2 - w / 2, cy - size * 0.5 - 30, w, 22, 4);
       c.fill();
       text(c, opt.tag, DW / 2, cy - size * 0.5 - 18.5, 13, { align: 'center', shadow: false });
     }
-    text(c, main, DW / 2, cy - (sub ? 8 : 0), size, { align: 'center', italic: true, color, shadowColor: 'rgba(0,0,0,0.7)' });
+    text(c, main, DW / 2, cy - (sub ? 8 : 0), size, { align: 'center', color, shadowColor: 'rgba(0,0,0,0.7)' });
     if (sub) text(c, sub, DW / 2, cy + size * 0.5 + 10, 14, { align: 'center', bold: true, color: 'rgba(255,255,255,0.95)', shadowColor: 'rgba(0,0,0,0.7)' });
     L.end();
     this.toastDur = opt.duration || 1.3;
@@ -833,8 +777,7 @@ export class Hud {
       c.fillStyle = ORANGE;
       c.strokeStyle = '#ffffff';
       c.lineWidth = 3;
-      c.beginPath();
-      c.arc(px, pyy, 24, 0, Math.PI * 2);
+      panel(c, px - 24, pyy - 24, 48, 48, 6);
       c.fill();
       c.stroke();
       arrow(c, px, pyy, dir, 26, '#ffffff');
@@ -846,10 +789,15 @@ export class Hud {
     const tw = c.measureText(co.tag).width + 22;
     const ty = L.y + 128;
     c.fillStyle = ORANGE;
-    rrect(c, DW / 2 - tw / 2, ty - 11, tw, 22, 4);
+    panel(c, DW / 2 - tw / 2, ty - 11, tw, 22, 4);
     c.fill();
     text(c, co.tag, DW / 2, ty + 0.5, 13, { align: 'center', shadow: false });
-    text(c, co.title, DW / 2, ty + 44, 40, { align: 'center', italic: true, shadowColor: 'rgba(0,0,0,0.7)' });
+    text(c, co.title, DW / 2, ty + 44, 40, { align: 'center', shadowColor: 'rgba(0,0,0,0.7)' });
+    c.fillStyle = 'rgba(24,33,64,0.86)';
+    c.font = font(14.5);
+    const width = c.measureText(co.sub).width + 20;
+    panel(c, (DW - width) / 2, ty + 71, width, 26, 5);
+    c.fill();
     text(c, co.sub, DW / 2, ty + 84, 14.5, { align: 'center', color: 'rgba(255,255,255,0.95)', shadowColor: 'rgba(0,0,0,0.75)' });
     L.end();
   }
@@ -865,24 +813,9 @@ export class Hud {
 
   // sub：主按钮里的第二行小字（可选）
   _button(c, id, label, x, y, w, h, primary, sub = '') {
-    if (primary) {
-      const g = c.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, '#ff8a2b');
-      g.addColorStop(1, '#f2590c');
-      c.fillStyle = g;
-      rrect(c, x, y, w, h, h / 2);
-      c.fill();
-      text(c, label, x + w / 2, y + h / 2 + (sub ? -7.5 : 0.5), 19, { align: 'center', italic: true, color: '#fff', shadowColor: 'rgba(120,40,0,0.5)' });
-      if (sub) text(c, sub, x + w / 2, y + h / 2 + 13.5, 10.5, { align: 'center', bold: false, color: 'rgba(255,255,255,0.9)', shadow: false });
-    } else {
-      c.fillStyle = 'rgba(18,20,23,0.7)';
-      rrect(c, x, y, w, h, h / 2);
-      c.fill();
-      c.strokeStyle = 'rgba(255,255,255,0.4)';
-      c.lineWidth = 1.2;
-      c.stroke();
-      text(c, label, x + w / 2, y + h / 2 + 0.5, 15, { align: 'center', color: '#fff', shadow: false });
-    }
+    buttonFace(c, x, y, w, h, primary);
+    text(c, label, x + w / 2, y + h / 2 - (sub ? 8 : 1), primary ? 19 : 15, { align: 'center', shadowColor: primary ? '#ad3217' : '#181932' });
+    if (sub) text(c, sub, x + w / 2, y + h / 2 + 11, 11, { align: 'center', color: '#ffface', shadowColor: '#b13c13' });
     this.buttons.push({ id, x, y, w, h });
   }
 
@@ -932,39 +865,28 @@ export class Hud {
     L.mesh.visible = true;
     const c = L.begin();
     const Hd = this.Hd;
-    // 只压暗上下两头，中间留给赛道和选手
-    let g = c.createLinearGradient(0, 0, 0, Hd * 0.36);
-    g.addColorStop(0, 'rgba(8,10,12,0.8)');
-    g.addColorStop(1, 'rgba(8,10,12,0)');
+    // 让出山峰和起点门架，保留微信右上角菜单的空间。
+    const g = c.createLinearGradient(0, Hd - 270, 0, Hd);
+    g.addColorStop(0, 'rgba(14,15,44,0)');
+    g.addColorStop(0.6, 'rgba(20,15,45,0.4)');
+    g.addColorStop(1, 'rgba(15,14,36,0.86)');
     c.fillStyle = g;
-    c.fillRect(0, 0, DW, Hd * 0.36);
-    g = c.createLinearGradient(0, Hd - 330, 0, Hd);
-    g.addColorStop(0, 'rgba(8,10,12,0)');
-    g.addColorStop(0.5, 'rgba(8,10,12,0.7)');
-    g.addColorStop(1, 'rgba(8,10,12,0.94)');
-    c.fillStyle = g;
-    c.fillRect(0, Hd - 330, DW, 330);
-
-    // 上面只放标题
-    const ty = this.T + this.rowH + 58;
-    c.fillStyle = ORANGE;
-    c.beginPath();
-    c.moveTo(34, ty + 34);
-    c.lineTo(46, ty + 34);
-    c.lineTo(62, ty - 30);
-    c.lineTo(50, ty - 30);
-    c.closePath();
+    c.fillRect(0, Hd - 270, DW, 270);
+    const unit = Hd < 750 ? 3 : 4;
+    const top = Math.max(this.T + this.rowH + 6, Math.round(Hd * 0.061));
+    logo(c, DW / 2, top, unit);
+    const intro = ACTIVE_RIVALS.length ? '2000 米山径 · 6 个赛段 · ' + ACTIVE_RIVALS.length + ' 位对手' : '2000 米山径  ·  6 个赛段  ·  好友周榜';
+    const lift = top + unit * 21 + 42;
+    c.fillStyle = 'rgba(24,33,64,0.85)';
+    panel(c, 83, lift - 11, 224, 23, 5);
     c.fill();
-    text(c, '山野疾驰', 68, ty, 58, { italic: true });
-    text(c, 'M O U N T A I N   D A S H', 70, ty + 44, 13, { color: 'rgba(255,255,255,0.86)' });
-    const intro = ACTIVE_RIVALS.length ? `2000 米山径 · 6 个赛段 · ${ACTIVE_RIVALS.length} 位对手` : '2000 米山径 · 6 个赛段 · 和微信好友比本周成绩';
-    text(c, intro, 70, ty + 70, 13.5, { bold: false, color: 'rgba(255,255,255,0.92)' });
+    text(c, intro, DW / 2, lift + 1, 12, { align: 'center', shadow: false });
 
     // 下面从上到下：开始按钮、两个次要入口、一行小字
     const bx = 45;
     const bw = 300;
-    const by = Hd - 176;
-    const fy = by + 140; // 最底下那行小字
+    const by = Hd - (Hd < 750 ? 160 : 176);
+    const fy = by + (Hd < 750 ? 136 : 143); // 最底下那行小字
 
     let hint = '左右滑动变道 · 上滑跳跃 · 下滑滑铲';
     if (status === 'ready') {
@@ -976,7 +898,7 @@ export class Hud {
         const px = (DW - pw) / 2;
         const pyy = by - 50;
         c.fillStyle = 'rgba(18,20,23,0.78)';
-        rrect(c, px, pyy, pw, ph, ph / 2);
+        panel(c, px, pyy, pw, ph, ph / 2);
         c.fill();
         c.strokeStyle = 'rgba(255,194,71,0.7)';
         c.lineWidth = 1;
@@ -990,7 +912,7 @@ export class Hud {
     } else {
       // 加载中：画一个不可点的按钮
       c.fillStyle = 'rgba(18,20,23,0.7)';
-      rrect(c, bx, by, bw, 58, 29);
+      panel(c, bx, by, bw, 58, 29);
       c.fill();
       text(c, '正在加载选手…', DW / 2, by + 29.5, 16, { align: 'center', color: 'rgba(255,255,255,0.7)', shadow: false });
       hint = '马上就好';
@@ -1006,13 +928,13 @@ export class Hud {
     if (wb.t > 0) stats.push(['本周最佳', formatTime(wb.t / 1000)]);
     else if (wb.d > 0) stats.push(['本周最远', `${wb.d} m`]);
     if (status !== 'ready' || !stats.length) {
-      text(c, hint, DW / 2, fy, 11, { align: 'center', bold: false, color: status === 'error' ? '#ffb4a8' : 'rgba(255,255,255,0.6)', shadow: false });
+      text(c, hint, DW / 2, fy, 11, { align: 'center', bold: false, color: status === 'error' ? '#ffb4a8' : '#fff4dd' });
     } else {
       const gap = 26; // 两项之间的间隔，中间画一条细竖线
       const parts = stats.map(([k, v]) => {
         c.font = font(11.5, { bold: false });
         const kw = c.measureText(k).width;
-        c.font = font(14, { italic: true });
+        c.font = font(14);
         return { k, v, kw, w: kw + 7 + c.measureText(v).width };
       });
       let sx = (DW - parts.reduce((sum, p) => sum + p.w, 0) - gap * (parts.length - 1)) / 2;
@@ -1022,7 +944,7 @@ export class Hud {
           c.fillRect(sx - gap / 2, fy - 7, 1, 14);
         }
         text(c, p.k, sx, fy, 11.5, { bold: false, color: 'rgba(255,255,255,0.65)', shadow: false });
-        text(c, p.v, sx + p.kw + 7, fy, 14, { italic: true, shadow: false });
+        text(c, p.v, sx + p.kw + 7, fy, 14, { shadow: false });
         sx += p.w + gap;
       });
     }
@@ -1052,7 +974,7 @@ export class Hud {
       c.fillStyle = 'rgba(255,255,255,0.1)';
       c.fillRect(lx, y, iw, 1);
     };
-    text(c, '玩法说明', lx, cy0 + 42, 28, { italic: true, shadow: false });
+    text(c, '玩法说明', lx, cy0 + 42, 28, { shadow: false });
     text(c, '跑完 2000 米山径，别让体力见底', lx, cy0 + 70, 12, { bold: false, color: dim, shadow: false });
 
     // 四个手势
@@ -1117,7 +1039,7 @@ export class Hud {
     c.fillStyle = 'rgba(8,10,12,0.66)';
     c.fillRect(0, 0, DW, Hd);
     const cy = Hd * 0.4;
-    text(c, '已暂停', DW / 2, cy - 30, 44, { align: 'center', italic: true });
+    text(c, '已暂停', DW / 2, cy - 30, 44, { align: 'center' });
     text(c, '喘口气，山还在那里', DW / 2, cy + 16, 13, { align: 'center', bold: false, color: 'rgba(255,255,255,0.8)' });
     this._button(c, 'resume', '继 续 比 赛', 65, cy + 60, 260, 54, true);
     // 重新开始等于再开一局，也要消耗体力值
@@ -1146,16 +1068,16 @@ export class Hud {
     const rxx = cx0 + cw - 24;
     const iw = cw - 48;
     const dim = 'rgba(255,255,255,0.7)';
-    text(c, '好友发来挑战', lx, cy0 + 42, 28, { italic: true, shadow: false });
+    text(c, '好友发来挑战', lx, cy0 + 42, 28, { shadow: false });
     text(c, '同一条赛道，和好友的这一局同场比', lx, cy0 + 70, 12, { bold: false, color: dim, shadow: false });
 
     // 好友的成绩
     const ty = cy0 + 96;
     c.fillStyle = 'rgba(255,255,255,0.06)';
-    rrect(c, lx, ty, iw, 70, 10);
+    panel(c, lx, ty, iw, 70, 10);
     c.fill();
     text(c, rec.finished ? '好友的完赛用时' : '好友没能跑完', lx + 14, ty + 18, 11, { bold: false, color: 'rgba(255,255,255,0.65)', shadow: false });
-    text(c, rec.finished ? formatTime(rec.endT) : `止步 ${rec.d} m`, lx + 12, ty + 46, rec.finished ? 34 : 28, { italic: true, shadow: false });
+    text(c, rec.finished ? formatTime(rec.endT) : `止步 ${rec.d} m`, lx + 12, ty + 46, rec.finished ? 34 : 28, { shadow: false });
     text(c, rec.finished ? '比 TA 先冲线就赢' : '跑得比 TA 远就赢', rxx - 14, ty + 46, 11.5, { align: 'right', bold: false, color: '#ffc247', shadow: false });
 
     const notes = ['好友会作为另一名跑者出现在赛道上，', '当时怎么变道、起跳、滑铲，现在就怎么跑。', '左右滑变道 · 上滑跳跃 · 下滑滑铲'];
@@ -1171,14 +1093,14 @@ export class Hud {
   _card(c, cw, ch) {
     const cx0 = (DW - cw) / 2;
     const cy0 = Math.max(this.T + this.rowH + 16, (this.Hd - ch) / 2 - 10);
-    c.fillStyle = 'rgba(18,20,23,0.94)';
-    rrect(c, cx0, cy0, cw, ch, 18);
+    c.fillStyle = 'rgba(24,31,59,0.96)';
+    panel(c, cx0, cy0, cw, ch, 18);
     c.fill();
     c.strokeStyle = 'rgba(255,255,255,0.12)';
     c.lineWidth = 1;
     c.stroke();
     c.fillStyle = ORANGE;
-    rrect(c, cx0 + 24, cy0, 64, 5, 2);
+    panel(c, cx0 + 24, cy0, 64, 5, 2);
     c.fill();
     return { cx0, cy0 };
   }
@@ -1198,17 +1120,17 @@ export class Hud {
     const { cx0, cy0 } = this._card(c, cw, ch);
     const lx = cx0 + 24;
     const rxx = cx0 + cw - 24;
-    text(c, '和好友比一比', lx, cy0 + 42, 28, { italic: true, shadow: false });
+    text(c, '和好友比一比', lx, cy0 + 42, 28, { shadow: false });
     text(c, '只统计本周跑过的微信好友 · 完赛比用时，没完赛比距离', lx, cy0 + 70, 11, { bold: false, color: 'rgba(255,255,255,0.65)', shadow: false });
 
     // 我的本周最佳
     const my = weekBest();
     const ty = cy0 + 92;
     c.fillStyle = 'rgba(255,255,255,0.06)';
-    rrect(c, lx, ty, cw - 48, 56, 10);
+    panel(c, lx, ty, cw - 48, 56, 10);
     c.fill();
     text(c, '我的本周最佳', lx + 14, ty + 28, 12, { bold: false, color: 'rgba(255,255,255,0.7)', shadow: false });
-    if (my.t > 0) text(c, formatTime(my.t / 1000), rxx - 14, ty + 28.5, 26, { align: 'right', italic: true, shadow: false });
+    if (my.t > 0) text(c, formatTime(my.t / 1000), rxx - 14, ty + 28.5, 26, { align: 'right', shadow: false });
     else text(c, my.d > 0 ? `未完赛 · ${my.d} m` : '本周还没跑', rxx - 14, ty + 28.5, 15, { align: 'right', color: 'rgba(255,255,255,0.75)', shadow: false });
 
     this._placeBoard(c, lx, cy0 + 164, cw - 48, 272);
@@ -1246,7 +1168,7 @@ export class Hud {
     const weekTag = () => {
       if (!r.weekBest) return;
       c.fillStyle = 'rgba(255,194,71,0.16)';
-      rrect(c, rxx - 78, cy0 + 32, 78, 26, 13);
+      panel(c, rxx - 78, cy0 + 32, 78, 26, 13);
       c.fill();
       c.strokeStyle = '#ffc247';
       c.lineWidth = 1;
@@ -1257,34 +1179,34 @@ export class Hud {
       const champion = ranked && r.rank === 1;
       const head = vs ? (vs.won ? '挑战成功' : '惜败好友') : champion ? '跑山之王' : '顺利完赛';
       const sub = vs ? vs.text : champion ? '第一个冲过终点线' : '翻过了六道山梁';
-      text(c, head, lx, cy0 + 44, 30, { italic: true, shadow: false });
+      text(c, head, lx, cy0 + 44, 30, { shadow: false });
       text(c, sub, lx, cy0 + 72, 12, { bold: false, color: vs ? '#ffc247' : 'rgba(255,255,255,0.7)', shadow: false });
       if (ranked) {
-        text(c, `${r.rank}`, rxx - 22, cy0 + 50, 58, { align: 'right', italic: true, color: r.rank === 1 ? '#ffc247' : ORANGE, shadow: false });
+        text(c, `${r.rank}`, rxx - 22, cy0 + 50, 58, { align: 'right', color: r.rank === 1 ? '#ffc247' : ORANGE, shadow: false });
         text(c, `/${r.total}`, rxx, cy0 + 62, 16, { align: 'right', color: 'rgba(255,255,255,0.8)', shadow: false });
       } else weekTag();
     } else {
-      text(c, '体力耗尽', lx, cy0 + 44, 30, { italic: true, shadow: false, color: '#ff6b5a' });
+      text(c, '体力耗尽', lx, cy0 + 44, 30, { shadow: false, color: '#ff6b5a' });
       text(c, `止步 ${Math.floor(r.distance)} m · ${vs ? vs.text : STAGES[r.stage].name}`, lx, cy0 + 72, 12, { bold: false, color: 'rgba(255,255,255,0.7)', shadow: false });
-      if (ranked || !r.weekBest) text(c, 'DNF', rxx, cy0 + 50, 34, { align: 'right', italic: true, color: 'rgba(255,255,255,0.35)', shadow: false });
+      if (ranked || !r.weekBest) text(c, 'DNF', rxx, cy0 + 50, 34, { align: 'right', color: 'rgba(255,255,255,0.35)', shadow: false });
       else weekTag();
     }
 
     // 用时
     const ty = cy0 + 104;
     c.fillStyle = 'rgba(255,255,255,0.06)';
-    rrect(c, lx, ty, cw - 48, 70, 10);
+    panel(c, lx, ty, cw - 48, 70, 10);
     c.fill();
     text(c, r.finished ? '完赛用时' : '已用时间', lx + 14, ty + 18, 11, { bold: false, color: 'rgba(255,255,255,0.65)', shadow: false });
-    text(c, formatTime(r.time), lx + 12, ty + 46, 34, { italic: true, shadow: false });
+    text(c, formatTime(r.time), lx + 12, ty + 46, 34, { shadow: false });
     if (r.isRecord) {
       c.fillStyle = ORANGE;
-      rrect(c, rxx - 86, ty + 34, 72, 22, 4);
+      panel(c, rxx - 86, ty + 34, 72, 22, 4);
       c.fill();
       text(c, '新纪录', rxx - 50, ty + 45.5, 12, { align: 'center', shadow: false });
     } else if (r.best) {
       text(c, '个人最佳', rxx - 14, ty + 18, 11, { align: 'right', bold: false, color: 'rgba(255,255,255,0.65)', shadow: false });
-      text(c, formatTime(r.best), rxx - 14, ty + 47, 17, { align: 'right', italic: true, color: 'rgba(255,255,255,0.85)', shadow: false });
+      text(c, formatTime(r.best), rxx - 14, ty + 47, 17, { align: 'right', color: 'rgba(255,255,255,0.85)', shadow: false });
     }
 
     // 四项数据
@@ -1299,7 +1221,7 @@ export class Hud {
     stats.forEach(([k, v], i) => {
       const x = lx + colW * i;
       text(c, k, x + 2, sy + 10, 10.5, { bold: false, color: 'rgba(255,255,255,0.6)', shadow: false });
-      text(c, v, x + 2, sy + 33, 17, { italic: true, shadow: false });
+      text(c, v, x + 2, sy + 33, 17, { shadow: false });
     });
 
     // 排名：有电脑对手时是这一局的名次；否则是微信好友的本周榜
@@ -1320,10 +1242,10 @@ export class Hud {
       const y = py0 + 12 + i * 27;
       if (row.me) {
         c.fillStyle = 'rgba(255,106,19,0.16)';
-        rrect(c, lx - 6, y - 12, cw - 36, 24, 5);
+        panel(c, lx - 6, y - 12, cw - 36, 24, 5);
         c.fill();
       }
-      text(c, String(i + 1), lx + 4, y, 14, { italic: true, color: row.me ? ORANGE : 'rgba(255,255,255,0.55)', shadow: false });
+      text(c, String(i + 1), lx + 4, y, 14, { color: row.me ? ORANGE : 'rgba(255,255,255,0.8)', shadow: false });
       c.fillStyle = row.color;
       c.beginPath();
       c.arc(lx + 30, y, 4.5, 0, Math.PI * 2);

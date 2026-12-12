@@ -1,248 +1,157 @@
-// 植被用的带透明通道贴图：全部在离屏 2D 画布上程序绘制，不依赖任何图片文件
-import * as THREE from 'three';
-import { createCanvas } from './platform.js';
-import { mulberry32 } from './noise.js';
+// 山径两侧的像素画。每种只绘制一次，调色板从背光到受光排列。
+import { mulberry32, vnoise } from './noise.js';
+import { Pixels } from './pixels.js';
 
-function finish(canvas, { repeatX = false } = {}) {
-  const W = canvas.width;
-  const H = canvas.height;
-  const src = canvas.getContext('2d').getImageData(0, 0, W, H).data;
-  // 透明像素读回来是黑色，生成 mipmap 时会给叶片镶上黑边：
-  // 这里把它们的 RGB 换成不透明像素的平均色（alpha 仍为 0）
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  let n = 0;
-  for (let i = 0; i < src.length; i += 4) {
-    if (src[i + 3] > 200) {
-      r += src[i];
-      g += src[i + 1];
-      b += src[i + 2];
-      n++;
+const FIR = [0x102c42, 0x104449, 0x106050, 0x198357, 0x40a653, 0x91d353];
+const ICE = [0x1f3558, 0x23546e, 0x31768a, 0x71afc9, 0xbce4ff, 0xfaffff];
+const LEAVES = [0x163b3c, 0x146143, 0x268441, 0x64ae37, 0xa4d539, 0xe4f55a];
+const AUTUMN = [0x5d2740, 0x9a3940, 0xd25430, 0xf47a27, 0xffb331, 0xffeb76];
+const BARK = [0x35233a, 0x603037, 0x985036, 0xd38844];
+
+function trunk(p, cx, bottom, w, h) {
+  for (let j = 0; j < h; j++) {
+    let r = Math.ceil(w * (1 - j / h));
+    if (j < 8) r += Math.floor((8 - j) / 2);
+    for (let i = -r; i <= r; i++) {
+      const grain = vnoise(i * 0.66, j / 8);
+      const level = Math.floor(1.4 - (i / r) * 1.3 + grain);
+      p.dot(cx + i, bottom - j, BARK[Math.min(3, level)]);
     }
   }
-  n = Math.max(1, n);
-  r = Math.round(r / n);
-  g = Math.round(g / n);
-  b = Math.round(b / n);
-  const data = new Uint8Array(W * H * 4);
-  for (let y = 0; y < H; y++) {
-    // DataTexture 的第一行在底部，这里上下翻转
-    const so = (H - 1 - y) * W * 4;
-    const dof = y * W * 4;
-    for (let x = 0; x < W * 4; x += 4) {
-      const a = src[so + x + 3];
-      if (a < 8) {
-        data[dof + x] = r;
-        data[dof + x + 1] = g;
-        data[dof + x + 2] = b;
-        data[dof + x + 3] = 0;
-      } else {
-        data[dof + x] = src[so + x];
-        data[dof + x + 1] = src[so + x + 1];
-        data[dof + x + 2] = src[so + x + 2];
-        data[dof + x + 3] = a;
+}
+
+export function fir(snow = false) {
+  const p = new Pixels(80, 128);
+  const rnd = mulberry32(snow ? 93 : 14);
+  const colors = snow ? ICE : FIR;
+  trunk(p, 40, 127, 4, 114);
+  // 一层松枝由一把斜向外长的枝梢组成，先画下层，再压上层。
+  for (let t = 0; t < 10; t++) {
+    const y = 84 - 9 * t;
+    const width = 35 - 3.4 * t;
+    const len = 32 - 1.7 * t;
+    for (const sign of [-1, 1]) {
+      for (let b = 0; b < 10; b++) {
+        const k = 1 - b * 0.103;
+        const x = sign * width * k * (0.88 + rnd() * 0.19);
+        const end = y + len * (0.87 + rnd() * 0.19) - (1 - k) * 7;
+        const sun = (sign < 0 ? 1 : 0) + (rnd() < 0.32 ? 1 : 0);
+        for (let j = 0; j < end - y; j++) {
+          const u = j / (end - y);
+          const mid = 40 + x * u * (0.59 + 0.41 * u);
+          const w = Math.ceil((1 - u * u) * (1 + width * 0.14) + rnd() * 1.3);
+          for (let i = -w; i <= w; i++) {
+            const light = 1 + sun - i / w + 1.35 * (1 - u) + (rnd() - 0.5) * 0.9;
+            const level = i === w || u > 0.93 ? 0 : Math.min(5, Math.max(0, Math.floor(light)));
+            p.dot(mid + i, y + j, colors[level]);
+          }
+        }
       }
     }
   }
-  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
-  // 颜色按 sRGB 字节存放，由着色器解码（见 matutil.js）
-  t.colorSpace = THREE.NoColorSpace;
-  t.needsUpdate = true;
-  t.wrapS = repeatX ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  t.wrapT = THREE.ClampToEdgeWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  return t;
+  return p.texture();
 }
 
-function ellipse(ctx, x, y, rx, ry, rot) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.scale(1, ry / rx);
-  ctx.beginPath();
-  ctx.arc(0, 0, rx, 0, Math.PI * 2);
-  ctx.restore();
-}
-
-function rgb(r, g, b, a = 1) {
-  return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${a})`;
-}
-
-
-// 贴图最上面一条画成树皮，树干的 UV 映射到这里，这样一棵树只需要一次绘制
-export const BARK_V = 0.955;
-export const CROWN_V = 0.88;
-function barkStrip(ctx, W, rnd, base) {
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = rgb(base[0], base[1], base[2]);
-  ctx.fillRect(0, 0, W, 24);
-  for (let i = 0; i < 90; i++) {
-    const k = 0.6 + rnd() * 0.7;
-    ctx.fillStyle = rgb(base[0] * k, base[1] * k, base[2] * k);
-    ctx.fillRect(rnd() * W, 0, 1 + rnd() * 3, 24);
-  }
-}
-
-// 一丛草：很多根细长、弯曲、由深到浅的草叶
-export function makeGrassTexture() {
-  const W = 256;
-  const H = 128;
-  const c = createCanvas(W, H);
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, W, H);
-  const rnd = mulberry32(4242);
-  const blade = (x, h, lean, w, dry) => {
-    const tipX = x + lean;
-    const tipY = H - h;
-    const g = ctx.createLinearGradient(0, H, 0, tipY);
-    const k = 0.75 + rnd() * 0.5;
-    g.addColorStop(0, rgb(64 * k, 96 * k, 34 * k));
-    g.addColorStop(0.55, rgb((92 + dry * 60) * k, (132 + dry * 20) * k, 44 * k));
-    g.addColorStop(1, rgb((150 + dry * 60) * k, (176 + dry * 14) * k, (70 + dry * 20) * k));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(x - w, H);
-    ctx.quadraticCurveTo(x - w * 0.6 + lean * 0.25, H - h * 0.6, tipX, tipY);
-    ctx.quadraticCurveTo(x + w * 0.9 + lean * 0.35, H - h * 0.55, x + w, H);
-    ctx.closePath();
-    ctx.fill();
-  };
-  // 先画后排的矮草垫底，再画前排的高草
-  for (let i = 0; i < 150; i++) blade(8 + rnd() * (W - 16), 16 + rnd() * 34, (rnd() - 0.5) * 22, 2.2 + rnd() * 1.6, rnd() * rnd());
-  for (let i = 0; i < 46; i++) blade(10 + rnd() * (W - 20), 40 + rnd() * 46, (rnd() - 0.5) * 40, 1.8 + rnd() * 1.4, rnd() * rnd());
-  for (let i = 0; i < 16; i++) blade(14 + rnd() * (W - 28), 78 + rnd() * 44, (rnd() - 0.5) * 46, 1.6 + rnd() * 1.2, rnd());
-  // 几根草穗
-  for (let i = 0; i < 6; i++) {
-    const x = 16 + rnd() * (W - 32);
-    const h = 86 + rnd() * 36;
-    const lean = (rnd() - 0.5) * 30;
-    ctx.strokeStyle = rgb(150, 142, 80);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(x, H);
-    ctx.quadraticCurveTo(x + lean * 0.3, H - h * 0.6, x + lean, H - h);
-    ctx.stroke();
-    ctx.fillStyle = rgb(186, 170, 104);
-    ellipse(ctx, x + lean, H - h, 2.2, 6, lean * 0.02);
-    ctx.fill();
-  }
-  return finish(c);
-}
-
-// 松枝：上半部分密实，下缘是一绺绺下垂的针叶，左右可无缝平铺（绕树一圈）
-export function makePineTexture() {
-  const W = 256;
-  const H = 256;
-  const c = createCanvas(W, H);
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, W, H);
-  const rnd = mulberry32(9001);
-  // 画一个形状并在左右各复制一份，保证横向无缝
-  const wrap = (fn) => {
-    for (const ox of [-W, 0, W]) {
-      ctx.save();
-      ctx.translate(ox, 0);
-      fn();
-      ctx.restore();
-    }
-  };
-  // 底色：靠近树梢的一侧是密实的深绿
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, rgb(30, 60, 32));
-  g.addColorStop(0.5, rgb(36, 72, 36));
-  g.addColorStop(0.62, rgb(40, 78, 38, 0));
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H * 0.66);
-  ctx.fillStyle = rgb(32, 64, 34);
-  ctx.fillRect(0, 0, W, H * 0.42);
-
-  // 一绺绺下垂的枝条
-  const sprays = 54;
-  for (let i = 0; i < sprays; i++) {
-    const x = rnd() * W;
-    const top = H * (0.18 + rnd() * 0.3);
-    const len = H * (0.34 + rnd() * 0.46);
-    const bottom = Math.min(H - 2, top + len);
-    const half = 9 + rnd() * 13;
-    const sway = (rnd() - 0.5) * 26;
-    const k = 0.7 + rnd() * 0.6;
-    const col = rgb(44 * k, 90 * k, 42 * k);
-    wrap(() => {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(x - half, top);
-      ctx.quadraticCurveTo(x - half * 0.8 + sway * 0.4, (top + bottom) / 2, x + sway, bottom);
-      ctx.quadraticCurveTo(x + half * 0.8 + sway * 0.4, (top + bottom) / 2, x + half, top);
-      ctx.closePath();
-      ctx.fill();
-    });
-  }
-  // 针叶：成百上千根短斜线，越靠下越亮
-  for (let i = 0; i < 2600; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const t = y / H;
-    const len = 5 + rnd() * 9;
-    const ang = Math.PI / 2 + (rnd() - 0.5) * 1.3;
-    const k = 0.55 + rnd() * 0.75;
-    const light = 0.5 + t * 0.9;
-    ctx.strokeStyle = rgb(58 * k * light, 112 * k * light, 50 * k * light, 0.9);
-    ctx.lineWidth = 1 + rnd() * 0.8;
-    // 只在已有枝叶的地方画针叶：用 source-atop 保留原有的镂空轮廓
-    ctx.globalCompositeOperation = 'source-atop';
-    wrap(() => {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      ctx.stroke();
-    });
-  }
-  barkStrip(ctx, W, rnd, [104, 78, 54]);
-  return finish(c, { repeatX: true });
-}
-
-// 阔叶：层层叠叠的小叶片 + 少量镂空，让树冠边缘不再是光滑的球
-export function makeLeafTexture() {
-  const W = 256;
-  const H = 256;
-  const c = createCanvas(W, H);
-  const ctx = c.getContext('2d');
-  const rnd = mulberry32(7077);
-  ctx.fillStyle = rgb(48, 86, 30);
-  ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 4200; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const r = 2.2 + rnd() * 3.6;
-    const k = 0.55 + rnd() * 0.8;
-    const warm = rnd() < 0.12 ? 40 : 0;
-    const rot = rnd() * Math.PI;
-    ctx.fillStyle = rgb((66 + warm) * k, 116 * k, 38 * k);
-    for (const ox of [-W, 0, W]) {
-      for (const oy of [-H, 0, H]) {
-        ellipse(ctx, x + ox, y + oy, r, r * 0.55, rot);
-        ctx.fill();
-      }
+// 一簇簇叠起来的树冠，叶片亮边集中在左上方
+function crown(p, rnd, colors, x, y, r, bias) {
+  for (let j = -r; j <= r; j++) {
+    for (let i = -r; i <= r; i++) {
+      const leaf = vnoise((x + i) / 3, (y + j) / 2);
+      const d = (i * i + j * j) / (r * r);
+      if (d > 0.71 + leaf * 0.54) continue;
+      const light = bias + 1.7 - (i + 1.5 * j) / r + (leaf - 0.5) * 2.7;
+      p.dot(x + i, y + j, colors[Math.min(5, Math.max(0, Math.floor(light)))]);
     }
   }
-  // 镂空
-  ctx.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 260; i++) {
-    const x = rnd() * W;
-    const y = rnd() * H;
-    const r = 2.5 + rnd() * 5;
-    const ry = r * (0.5 + rnd() * 0.5);
-    const rot = rnd() * Math.PI;
-    for (const ox of [-W, 0, W]) {
-      for (const oy of [-H, 0, H]) {
-        ellipse(ctx, x + ox, y + oy, r, ry, rot);
-        ctx.fill();
-      }
+  for (let i = 0; i < r; i++) {
+    const a = rnd() * 2.5 + 2.75;
+    const t = rnd() * r;
+    p.rect(x + Math.cos(a) * t, y + Math.sin(a) * t, 2, 1, colors[Math.floor(bias + 3.5)]);
+  }
+}
+
+export function broadleaf(gold = false) {
+  const p = new Pixels(112, 128);
+  const rnd = mulberry32(gold ? 67 : 444);
+  const colors = gold ? AUTUMN : LEAVES;
+  trunk(p, 56, 127, 7, 98);
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 10; j++) {
+      p.line(56, 105 - j, 56 + side * 30, 70 - j * 0.6, BARK[j < 3 ? 0 : 2]);
     }
   }
-  barkStrip(ctx, W, rnd, [116, 96, 74]);
-  return finish(c, { repeatX: true });
+  for (const [x, y, r, bias] of [
+    [78, 66, 22, 0],
+    [45, 68, 25, 0],
+    [28, 50, 24, 0],
+    [89, 48, 19, 0.4],
+    [64, 49, 28, 0.4],
+    [36, 31, 23, 1],
+    [61, 28, 25, 1],
+    [77, 38, 16, 1.2],
+    [38, 54, 13, 1.8],
+    [26, 61, 17, 1],
+    [46, 39, 14, 1.8],
+    [57, 17, 13, 1.8],
+  ])
+    crown(p, rnd, colors, x, y, r, bias);
+  return p.texture();
+}
+
+export function shrub() {
+  const p = new Pixels(48, 32);
+  const rnd = mulberry32(14);
+  for (const [x, y, r] of [
+    [13, 20, 11],
+    [36, 19, 10],
+    [23, 14, 13],
+    [29, 23, 8],
+    [13, 18, 8],
+  ]) {
+    crown(p, rnd, LEAVES, x, y, r, 1);
+  }
+  return p.texture();
+}
+
+export function meadow(flowers = false) {
+  const p = new Pixels(32, 24);
+  const rnd = mulberry32(flowers ? 328 : 222);
+  for (let i = 0; i < 40; i++) {
+    const x = 4 + rnd() * 24;
+    const y = 23 - (5 + 11 * rnd()) * (1 - Math.abs(16 - x) / 24);
+    const dx = (x - 16) * 0.26 + rnd() * 6 - 3;
+    const c = LEAVES[Math.floor(i * 0.07 + rnd() * 2) + 1];
+    p.line(x, 23, x + dx, y, c);
+    p.line(x + 1, 23, x + dx, y + 2, c);
+  }
+  if (flowers) {
+    for (const [x, y, color] of [
+      [6, 10, 0xffcb25],
+      [15, 4, 0xfffbed],
+      [25, 8, 0xfffbed],
+      [20, 14, 0xff6443],
+    ]) {
+      p.line(x, y, x - 1, 21, 0x266846);
+      p.rect(x - 3, y - 1, 7, 3, color);
+      p.rect(x - 1, y - 3, 3, 7, color);
+      p.rect(x - 1, y - 1, 3, 3, color === 0xfffbed ? 0xffbb23 : 0xffef7a);
+    }
+  }
+  return p.texture();
+}
+
+export function trailFlag() {
+  const p = new Pixels(22, 40);
+  p.rect(2, 2, 4, 38, 0x472337);
+  p.rect(3, 2, 2, 38, 0xdd8748);
+  p.rect(3, 3, 1, 36, 0xffde87);
+  p.rect(1, 0, 6, 4, 0x412339);
+  p.rect(2, 0, 4, 2, 0xffe378);
+  for (let i = 0; i < 16; i++) {
+    const h = 16 - Math.floor(i / 2) * 2;
+    p.rect(6 + i, 11 - h / 2, 1, h + 2, 0x9c2639);
+    p.rect(6 + i, 11 - h / 2, 1, h, 0xff5922);
+    if (i === 3 || i === 4) p.rect(6 + i, 11 - h / 2, 1, h, 0xfff4c9);
+  }
+  return p.texture();
 }
